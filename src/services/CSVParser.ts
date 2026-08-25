@@ -7,6 +7,17 @@ export interface ParseResult {
 
 const VALID_ANSWERS = ['A', 'B', 'C', 'D'];
 
+/** Lowercase and drop spacing/punctuation, so header spellings can be compared. */
+function normalizeHeader(header: string): string {
+  return header.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * Spellings accepted for the flashcard keywords column. Flashcards are built
+ * from it, so a header this parser does not recognise means no cards at all.
+ */
+const KEYWORD_COLUMN_ALIASES = ['key words', 'keywords', 'keyword'];
+
 /** Columns the v2 format must carry, with the spellings accepted for each. */
 const REQUIRED_HEADERS: { label: string; aliases: string[] }[] = [
   { label: 'No.', aliases: ['no.', 'no'] },
@@ -70,7 +81,12 @@ export class CSVParser {
       // Create field index map
       const fieldIndex: { [key: string]: number } = {};
       headers.forEach((header, index) => {
-        fieldIndex[header.toLowerCase().trim()] = index;
+        const raw = header.toLowerCase().trim();
+        if (!(raw in fieldIndex)) fieldIndex[raw] = index;
+        // Also register a spacing- and punctuation-insensitive form, so
+        // "Key words", "Key_Words" and "keywords" all resolve to one column.
+        const normalized = normalizeHeader(header);
+        if (normalized && !(normalized in fieldIndex)) fieldIndex[normalized] = index;
       });
 
       // Parse data rows
@@ -167,7 +183,7 @@ export class CSVParser {
     const simplified = this.getField(fields, fieldIndex, 'simplified');
     const whyCorrect = this.getField(fields, fieldIndex, 'why the answer is correct');
     const whyIncorrect = this.getField(fields, fieldIndex, 'why others are incorrect');
-    const keywords = this.getField(fields, fieldIndex, 'key words');
+    const keywords = this.getFieldAny(fields, fieldIndex, KEYWORD_COLUMN_ALIASES);
     const fullQuestion = this.getField(fields, fieldIndex, 'full_question');
 
     if (!id) { errors.push({ type: 'missingFieldId', row }); return; }
@@ -201,6 +217,25 @@ export class CSVParser {
     };
 
     questions.push(question);
+  }
+
+  /**
+   * First non-empty value among several accepted column names.
+   *
+   * Optional columns get spelled a few different ways in the wild, and a miss
+   * here is silent — the question imports fine and just quietly carries no
+   * data for that field.
+   */
+  private static getFieldAny(
+    fields: string[],
+    fieldIndex: { [key: string]: number },
+    fieldNames: string[]
+  ): string {
+    for (const name of fieldNames) {
+      const value = this.getField(fields, fieldIndex, name);
+      if (value.trim()) return value;
+    }
+    return '';
   }
 
   /**
