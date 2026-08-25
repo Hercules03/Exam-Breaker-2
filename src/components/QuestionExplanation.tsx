@@ -1,6 +1,9 @@
-import { useState } from 'react';
-import { ChevronDown, ChevronUp, CheckCircle, XCircle, Lightbulb } from 'lucide-react';
+import { useMemo } from 'react';
 import { useQuestion } from '../hooks/useQuestions';
+import { useNote } from '../hooks/useNote';
+import { FlashcardService } from '../services/FlashcardService';
+import { DisclosureRow } from './CollapsibleCard';
+import { OptionCard } from './OptionCard';
 import LatexText from './LatexText';
 import FormattedText from './FormattedText';
 
@@ -9,109 +12,113 @@ interface QuestionExplanationProps {
   selectedAnswer: string;
   correctAnswer: string;
   isCorrect: boolean;
+  /** Render the stem and options above the explanation, for review contexts. */
+  showQuestion?: boolean;
 }
 
-export default function QuestionExplanation({ questionId, selectedAnswer, correctAnswer, isCorrect }: QuestionExplanationProps) {
+export default function QuestionExplanation({
+  questionId,
+  selectedAnswer,
+  correctAnswer,
+  isCorrect,
+  showQuestion = false,
+}: QuestionExplanationProps) {
   const { question, loading } = useQuestion(questionId);
-  const [showWhyCorrect, setShowWhyCorrect] = useState(!isCorrect);
-  const [showWhyIncorrect, setShowWhyIncorrect] = useState(!isCorrect);
-  const [showSimplified, setShowSimplified] = useState(false);
+  const { note, saveNote } = useNote(questionId);
+
+  const keyTerms = useMemo(() => {
+    if (!question) return [];
+    return FlashcardService.parseKeywords(
+      question.keywords,
+      question.domain,
+      question.domainName,
+      question.id
+    );
+  }, [question]);
 
   if (loading || !question) {
-    return <div className="py-4 text-center text-slate-400 text-sm">Loading...</div>;
+    return <div className="py-4 text-center text-sm text-faint">Loading…</div>;
   }
 
   const options = ['A', 'B', 'C', 'D'] as const;
   const correctSet = new Set(correctAnswer.split(','));
   const selectedSet = new Set(selectedAnswer ? selectedAnswer.split(',') : []);
+  const wrongLetters = options.filter((o) => !correctSet.has(o)).join(', ');
 
   return (
-    <div className="space-y-3">
-      {/* Question stem */}
-      <p className="text-sm font-medium text-slate-700 dark:text-slate-300 leading-relaxed">
-        <LatexText>{question.stem}</LatexText>
-      </p>
+    <div className="flex flex-col gap-3.5">
+      {showQuestion && (
+        <>
+          <p className="text-[15px] font-medium leading-[1.5] text-ink">
+            <LatexText>{question.stem}</LatexText>
+          </p>
+          <div className="flex flex-col gap-2">
+            {options.map((opt) => (
+              <OptionCard
+                key={opt}
+                compact
+                letter={opt}
+                text={question[`option${opt}`]}
+                isSelected={selectedSet.has(opt)}
+                status={correctSet.has(opt) ? 'correct' : 'incorrect'}
+                showFeedback
+                onClick={() => undefined}
+              />
+            ))}
+          </div>
+        </>
+      )}
 
-      {/* Options with correct/incorrect highlighting */}
-      <div className="space-y-1.5">
-        {options.map((opt) => {
-          const isSelected = selectedSet.has(opt);
-          const isCorrectOpt = correctSet.has(opt);
-          let style = 'text-slate-500 dark:text-slate-400';
-          if (isCorrectOpt) style = 'text-emerald-700 dark:text-emerald-400 font-semibold';
-          else if (isSelected && !isCorrectOpt) style = 'text-rose-600 dark:text-rose-400 line-through';
-
-          return (
-            <div key={opt} className={`flex items-start gap-2 text-sm ${style}`}>
-              <span className="font-bold flex-shrink-0 w-5">{opt}.</span>
-              <span>
-                <LatexText>{question[`option${opt}`]}</LatexText>
-                {isCorrectOpt && <CheckCircle className="inline w-3.5 h-3.5 ml-1 text-emerald-500" />}
-                {isSelected && !isCorrectOpt && <XCircle className="inline w-3.5 h-3.5 ml-1 text-rose-500" />}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Explanation sections */}
-      <div className="space-y-2 pt-2">
+      <div className="overflow-hidden rounded-card border border-line bg-card">
         {question.whyCorrect && (
-          <div className="border border-slate-200 dark:border-slate-700/50 rounded-xl overflow-hidden">
-            <button
-              onClick={() => setShowWhyCorrect(!showWhyCorrect)}
-              className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4" /> Why Correct
-              </span>
-              {showWhyCorrect ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-            {showWhyCorrect && (
-              <div className="px-4 pb-3 text-sm text-slate-600 dark:text-slate-300">
-                <FormattedText text={question.whyCorrect} />
-              </div>
-            )}
+          <div className="px-4 pb-3 pt-3.5">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+              Why {correctAnswer.split(',').join(', ')}
+            </div>
+            <div className="text-[14.5px] leading-[1.6] text-ink">
+              <FormattedText text={question.whyCorrect} />
+            </div>
           </div>
         )}
 
         {question.whyIncorrect && (
-          <div className="border border-slate-200 dark:border-slate-700/50 rounded-xl overflow-hidden">
-            <button
-              onClick={() => setShowWhyIncorrect(!showWhyIncorrect)}
-              className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <XCircle className="w-4 h-4" /> Why Others Incorrect
-              </span>
-              {showWhyIncorrect ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-            {showWhyIncorrect && (
-              <div className="px-4 pb-3 text-sm text-slate-600 dark:text-slate-300">
-                <FormattedText text={question.whyIncorrect} />
-              </div>
-            )}
-          </div>
+          <DisclosureRow title={`Why ${wrongLetters} are wrong`} defaultOpen={!isCorrect}>
+            <div className="text-[14px] leading-[1.6] text-muted">
+              <FormattedText text={question.whyIncorrect} />
+            </div>
+          </DisclosureRow>
         )}
 
         {question.simplified && (
-          <div className="border border-slate-200 dark:border-slate-700/50 rounded-xl overflow-hidden">
-            <button
-              onClick={() => setShowSimplified(!showSimplified)}
-              className="w-full px-4 py-3 flex items-center justify-between text-sm font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
-            >
-              <span className="flex items-center gap-2">
-                <Lightbulb className="w-4 h-4" /> Simplified
-              </span>
-              {showSimplified ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </button>
-            {showSimplified && (
-              <div className="px-4 pb-3 text-sm text-slate-600 dark:text-slate-300">
-                <FormattedText text={question.simplified} />
-              </div>
-            )}
-          </div>
+          <DisclosureRow title="In plain terms">
+            <div className="text-[14px] leading-[1.6] text-muted">
+              <FormattedText text={question.simplified} />
+            </div>
+          </DisclosureRow>
         )}
+
+        {keyTerms.length > 0 && (
+          <DisclosureRow title="Key terms" meta={String(keyTerms.length)}>
+            <dl className="flex flex-col gap-3">
+              {keyTerms.map((card) => (
+                <div key={card.term}>
+                  <dt className="text-[13.5px] font-semibold text-ink">{card.term}</dt>
+                  <dd className="mt-0.5 text-[13.5px] leading-[1.55] text-muted">{card.definition}</dd>
+                </div>
+              ))}
+            </dl>
+          </DisclosureRow>
+        )}
+
+        <DisclosureRow title="My note" dot={Boolean(note.trim())}>
+          <textarea
+            value={note}
+            onChange={(e) => saveNote(e.target.value)}
+            rows={3}
+            placeholder="What tripped you up here?"
+            className="w-full resize-y rounded-ctl border border-line bg-paper px-3 py-2.5 text-[14px] leading-[1.55] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+          />
+        </DisclosureRow>
       </div>
     </div>
   );

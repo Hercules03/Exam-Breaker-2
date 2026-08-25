@@ -42,6 +42,7 @@ export type ParseError =
   | { type: 'missingFieldId'; row: number }
   | { type: 'invalidAnswerFormat'; row: number; value: string }
   | { type: 'malformedRow'; row: number }
+  | { type: 'headerMismatch'; missing: string[]; found: string[] }
   | { type: 'encodingError'; details: string };
 
 export interface DomainStats {
@@ -172,4 +173,66 @@ export interface StudySessionConfig {
   questionIds: number[];
   domain?: string;
   label: string;
+}
+
+export type ReviewGrade = 'again' | 'hard' | 'good' | 'easy';
+
+export interface ReviewSchedule {
+  id?: number;
+  questionId: number;
+  /** SM-2 ease factor; 1.3 is the floor. */
+  ease: number;
+  /** Current interval in days. 0 means "still learning". */
+  intervalDays: number;
+  /** Consecutive successful reviews. Resets to 0 on a lapse. */
+  repetitions: number;
+  lapses: number;
+  dueAt: Date;
+  lastReviewedAt: Date;
+}
+
+export interface ReadinessInputs {
+  /** Share of the bank that has been attempted at least once. */
+  coverage: number;
+  /** Accuracy on the latest attempt, weighted by domain share. */
+  accuracy: number;
+  /** How well repeat attempts hold up. */
+  retention: number;
+  /** Scaled mock exam performance. */
+  mockScore: number;
+}
+
+export interface Readiness {
+  score: number;
+  inputs: ReadinessInputs;
+  /** True when an input had no data and fell back to a neutral value. */
+  incomplete: (keyof ReadinessInputs)[];
+}
+
+export interface ReadinessSnapshot {
+  id?: number;
+  date: string;
+  score: number;
+  coverage: number;
+  accuracy: number;
+  retention: number;
+  mockScore: number;
+}
+
+export interface ExamProfile {
+  certificationCode: string;
+  certificationName: string;
+  /** ISO date string, or null when the user has not set one. */
+  examDate: string | null;
+  passMark: number;
+}
+
+export interface BankRow {
+  question: Question;
+  status: AnswerStatus;
+  attempts: number;
+  lastResult: 'correct' | 'incorrect' | null;
+  dueAt: Date | null;
+  isBookmarked: boolean;
+  isFlagged: boolean;
 }

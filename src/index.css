@@ -2,34 +2,96 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Custom scrollbar */
+/* ==========================================================================
+   Design tokens — "1a" system.
+   Light values are read from the design canvas; dark values are derived.
+   Every colour in the app should come from one of these, never a literal.
+   ========================================================================== */
+:root {
+  --paper: #fbfbfa;
+  --surface: #f4f3f0;
+  --card: #ffffff;
+  --sunk: #f8f7f4;
+
+  --ink: #191917;
+  --ink-surface: #191917;
+  --ink-inverse: #fbfbfa;
+  --muted: #57534e;
+  --faint: #a8a29e;
+  --dim: #78716c;
+
+  --line: #e5e2dc;
+  --line-soft: #eeece7;
+  --line-hair: #f2f0ec;
+  --chip: #f8f7f4;
+  --chip-border: #e0dcd4;
+
+  --accent: #0f6b5c;
+  --accent-hover: #0b5044;
+  --accent-wash: #f2f7f6;
+  --accent-border: #0f6b5c;
+
+  --alert: #9f3a33;
+  --alert-wash: #f7efee;
+  --alert-soft: #fdf7f6;
+  --alert-border: #ecdad8;
+}
+
+.dark {
+  --paper: #151513;
+  --surface: #1b1b18;
+  --card: #212120;
+  --sunk: #262624;
+
+  --ink: #f5f4f1;
+  --ink-surface: #2e2e2a;
+  --ink-inverse: #f5f4f1;
+  --muted: #d0ccc4;
+  --faint: #8a847d;
+  --dim: #a8a29e;
+
+  --line: #333330;
+  --line-soft: #2b2b28;
+  --line-hair: #262624;
+  --chip: #2a2a27;
+  --chip-border: #3a3a36;
+
+  --accent: #3fa793;
+  --accent-hover: #58bda9;
+  --accent-wash: #16302b;
+  --accent-border: #3fa793;
+
+  --alert: #e07b72;
+  --alert-wash: #33211f;
+  --alert-soft: #2a1c1a;
+  --alert-border: #4a2f2b;
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f1f1;
-}
-
-.dark ::-webkit-scrollbar-track {
-  background: #1f2937;
+  background: var(--surface);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #888;
+  background: var(--chip-border);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #555;
-}
-
-/* Smooth transitions */
-* {
-  transition-property: background-color, border-color, color, fill, stroke, transform, opacity, box-shadow;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
-  transition-duration: 200ms;
+  background: var(--faint);
 }
 
 /* Disable transitions on page load */
@@ -88,4 +150,12 @@
 }
 .rotate-y-180 {
   transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

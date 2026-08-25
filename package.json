@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "deploy": "npm run build && gh-pages -d dist"
+    "deploy": "npm run build && gh-pages -d dist",
+    "verify:migration": "tsx scripts/verify-migration.ts"
   },
   "dependencies": {
     "dexie": "^4.0.0",
@@ -23,9 +24,11 @@
     "@types/react-dom": "^18.2.0",
     "@vitejs/plugin-react": "^4.2.0",
     "autoprefixer": "^10.4.0",
+    "fake-indexeddb": "^6.2.5",
     "gh-pages": "^6.1.0",
     "postcss": "^8.4.0",
     "tailwindcss": "^3.4.0",
+    "tsx": "^4.23.12",
     "typescript": "^5.3.0",
     "vite": "^7.0.0"
   }

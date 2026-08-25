@@ -1,416 +1,490 @@
 import { useState, useMemo } from 'react';
-import { SlidersHorizontal, Loader, Search, Bookmark, Sparkles, Target, ChevronDown, Folder, Flame, BrainCircuit, ListChecks } from 'lucide-react';
-import { useQuestions, useDomains } from '../hooks/useQuestions';
-import { useAnswerStatus } from '../hooks/useAnswers';
-import { useOverallStats } from '../hooks/useProgress';
+import { Search, Play, Upload, Bookmark, Flag, ChevronsUpDown, Layers, Check } from 'lucide-react';
+import { useBank } from '../hooks/useBank';
 import { useBookmarkedIds } from '../hooks/useBookmarks';
-import { useStudyActivity } from '../hooks/useStudyActivity';
-import { AnswerStatus, StudySessionConfig } from '../types/index';
+import { BankRow, StudySessionConfig } from '../types/index';
 import { PageType, NavigationMode } from '../App';
-import { QuestionService } from '../services/QuestionService';
-import { ProgressService } from '../services/ProgressService';
+import {
+  BankService,
+  BankStatusFilter,
+  BankSort,
+  BANK_SORT_LABELS,
+} from '../services/BankService';
+import { AnswerService } from '../services/AnswerService';
+import { BookmarkService } from '../services/BookmarkService';
+import { ReviewService } from '../services/ReviewService';
 import { EmptyState } from '../components/EmptyState';
-import { safePercent } from '../utils/formatting';
 
 interface QuestionListPageProps {
   onSelectQuestion: (id: number, navigationMode?: NavigationMode) => void;
-  onNavigate: (page: PageType, questionId?: number, domain?: string, navigationMode?: NavigationMode) => void;
+  onNavigate: (
+    page: PageType,
+    questionId?: number,
+    domain?: string,
+    navigationMode?: NavigationMode
+  ) => void;
   onStartStudySession?: (config: StudySessionConfig) => void;
 }
+
+const STATUS_FILTERS: { key: BankStatusFilter; label: string }[] = [
+  { key: 'wrongLastTime', label: 'Wrong last time' },
+  { key: 'neverAttempted', label: 'Never attempted' },
+  { key: 'correct', label: 'Correct' },
+  { key: 'bookmarked', label: 'Bookmarked' },
+  { key: 'flaggedInMocks', label: 'Flagged in mocks' },
+];
 
 export default function QuestionListPage({
   onSelectQuestion,
   onNavigate,
   onStartStudySession,
 }: QuestionListPageProps) {
-  const { domains, loading: domainsLoading } = useDomains();
-  const { stats: overallStats, loading: statsLoading } = useOverallStats();
-  const [selectedDomain, setSelectedDomain] = useState<string>();
-  const [answerStatusFilter, setAnswerStatusFilter] = useState<AnswerStatus | undefined>();
-  const { questions, loading: questionsLoading } = useQuestions(selectedDomain, answerStatusFilter);
-  const { ids: bookmarkedIds } = useBookmarkedIds();
-  const { streak, todayCount, dailyGoal } = useStudyActivity();
-  const [pickingRandom, setPickingRandom] = useState(false);
-  const [showFilters, setShowFilters] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [bookmarkFilter, setBookmarkFilter] = useState(false);
+  const { rows, loading, refresh } = useBank();
+  const { refresh: refreshBookmarks } = useBookmarkedIds();
+  const [statusFilters, setStatusFilters] = useState<Set<BankStatusFilter>>(new Set());
+  const [domainFilters, setDomainFilters] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<BankSort>('mostMissed');
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [working, setWorking] = useState(false);
 
-  // Client-side search + bookmark filtering
-  const filteredQuestions = useMemo(() => {
-    let result = questions;
+  const domains = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) map.set(row.question.domain, row.question.domainName || row.question.domain);
+    return Array.from(map, ([domain, name]) => ({ domain, name })).sort((a, b) =>
+      a.domain.localeCompare(b.domain)
+    );
+  }, [rows]);
 
-    if (bookmarkFilter) {
-      result = result.filter((q) => bookmarkedIds.has(q.id));
+  const statusCounts = useMemo(() => {
+    const counts = {} as Record<BankStatusFilter, number>;
+    for (const { key } of STATUS_FILTERS) {
+      counts[key] = rows.filter((row) => BankService.matchesStatus(row, key)).length;
     }
+    return counts;
+  }, [rows]);
 
-    if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
-      result = result.filter(
-        (q) =>
-          q.stem.toLowerCase().includes(term) ||
-          q.keywords.toLowerCase().includes(term)
+  const filtered = useMemo(() => {
+    let result = rows;
+    if (statusFilters.size > 0) {
+      result = result.filter((row) =>
+        Array.from(statusFilters).some((filter) => BankService.matchesStatus(row, filter))
       );
     }
+    if (domainFilters.size > 0) {
+      result = result.filter((row) => domainFilters.has(row.question.domain));
+    }
+    const term = search.trim().toLowerCase();
+    if (term) {
+      result = result.filter(
+        (row) =>
+          row.question.stem.toLowerCase().includes(term) ||
+          row.question.keywords.toLowerCase().includes(term)
+      );
+    }
+    return BankService.sort(result, sort);
+  }, [rows, statusFilters, domainFilters, search, sort]);
 
-    return result;
-  }, [questions, searchTerm, bookmarkFilter, bookmarkedIds]);
+  const toggleSet = <T,>(set: Set<T>, value: T): Set<T> => {
+    const next = new Set(set);
+    if (next.has(value)) next.delete(value);
+    else next.add(value);
+    return next;
+  };
 
-  const handleRandomPick = async () => {
+  const filterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (domainFilters.size > 0) parts.push(Array.from(domainFilters).join(', '));
+    if (statusFilters.size > 0) {
+      parts.push(
+        Array.from(statusFilters)
+          .map((key) => STATUS_FILTERS.find((f) => f.key === key)!.label.toLowerCase())
+          .join(', ')
+      );
+    }
+    return parts.join(' · ');
+  }, [domainFilters, statusFilters]);
+
+  const drill = (ids: number[], label: string) => {
+    if (ids.length === 0 || !onStartStudySession) return;
+    onStartStudySession({ mode: 'shuffle', questionIds: ids, label });
+  };
+
+  const bulkBookmark = async () => {
+    setWorking(true);
     try {
-      setPickingRandom(true);
-      const randomQuestion = await QuestionService.getRandomQuestion(selectedDomain, 'unanswered');
-      if (randomQuestion) {
-        onNavigate('detail', randomQuestion.id, selectedDomain, 'random');
-      }
-    } catch (err) {
-      console.error('Failed to pick random question:', err);
+      const ids = Array.from(selected);
+      const bookmarked = await BookmarkService.getBookmarkedQuestionIds();
+      await Promise.all(ids.filter((id) => !bookmarked.has(id)).map((id) => BookmarkService.toggle(id)));
+      setSelected(new Set());
+      await Promise.all([refresh(), refreshBookmarks()]);
     } finally {
-      setPickingRandom(false);
+      setWorking(false);
     }
   };
 
-  const handleReviewIncorrect = async () => {
+  const bulkReset = async () => {
+    setWorking(true);
     try {
-      setPickingRandom(true);
-      const randomQuestion = await QuestionService.getRandomQuestion(selectedDomain, 'answeredIncorrectly');
-      if (randomQuestion) {
-        onNavigate('detail', randomQuestion.id, selectedDomain, 'random');
-      }
-    } catch (err) {
-      console.error('Failed to pick incorrect question:', err);
+      await AnswerService.resetAttempts(Array.from(selected));
+      setSelected(new Set());
+      await refresh();
     } finally {
-      setPickingRandom(false);
+      setWorking(false);
     }
   };
 
-  const handleWeakAreaDrill = async () => {
-    if (!onStartStudySession) return;
-    setPickingRandom(true);
-    try {
-      const ids = await ProgressService.getWeakAreaQuestionIds();
-      if (ids.length > 0) {
-        onStartStudySession({ mode: 'weakArea', questionIds: ids, label: 'Weak Area Drill' });
-      }
-    } finally {
-      setPickingRandom(false);
-    }
-  };
-
-
-  const handleIncorrectDrill = async () => {
-    if (!onStartStudySession) return;
-    setPickingRandom(true);
-    try {
-      const allQ = await QuestionService.getFilteredQuestions(selectedDomain, 'answeredIncorrectly');
-      const ids = allQ.map((q) => q.id);
-      if (ids.length > 0) {
-        onStartStudySession({ mode: 'incorrect', questionIds: ids, domain: selectedDomain, label: 'Incorrect Drill' });
-      }
-    } finally {
-      setPickingRandom(false);
-    }
-  };
-
-  const handleDomainChange = (domain: string) => {
-    setSelectedDomain(domain === selectedDomain ? undefined : domain);
-  };
-
-  const handleStatusChange = (status: AnswerStatus) => {
-    setAnswerStatusFilter(status === answerStatusFilter ? undefined : status);
-  };
-
-  if (domainsLoading && questionsLoading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader className="w-10 h-10 animate-spin text-blue-600" />
-      </div>
-    );
+  if (loading) {
+    return <div className="py-24 text-center text-sm text-faint">Loading…</div>;
   }
 
-  if (domains.length === 0) {
+  if (rows.length === 0) {
     return (
       <EmptyState
-        icon={<Target className="w-8 h-8 text-slate-400" />}
-        title="No Questions Yet"
-        description="Import your question bank to start studying."
-        actionLabel="Import Questions"
+        icon={<Layers className="h-6 w-6" />}
+        title="No questions yet"
+        description="Import a CSV to start, or load the bundled sample to see how the app works before committing your own bank."
+        actionLabel="Import CSV"
         onAction={() => onNavigate('settings')}
       />
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-6">
-      {/* Overview Stats & Quick Actions */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {/* Progress Card */}
-        {overallStats && !statsLoading && (
-          <div className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-5 col-span-1">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Total Accuracy</span>
-              <span className="text-sm font-bold text-emerald-600 dark:text-emerald-500">
-                {safePercent(overallStats.questionsCorrect, overallStats.questionsAnswered)}%
-              </span>
-            </div>
-            <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 mb-2">
-              <div
-                className="bg-emerald-500 h-2 rounded-full transition-all duration-500"
-                style={{
-                  width: `${safePercent(overallStats.questionsCorrect, overallStats.questionsAnswered)}%`,
-                }}
-              ></div>
-            </div>
-            <div className="text-xs text-slate-400 dark:text-slate-500 font-medium">
-              {overallStats.questionsCorrect} of {overallStats.questionsAnswered} correct
-            </div>
-          </div>
-        )}
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-7">
+      <FilterRail
+        statusCounts={statusCounts}
+        statusFilters={statusFilters}
+        domainFilters={domainFilters}
+        domains={domains}
+        onToggleStatus={(key) => setStatusFilters((prev) => toggleSet(prev, key))}
+        onToggleDomain={(domain) => setDomainFilters((prev) => toggleSet(prev, domain))}
+      />
 
-        {/* Streak & Daily Goal Card */}
-        <div className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-5 col-span-1">
-          <div className="flex items-center gap-2 mb-3">
-            <Flame className={`w-5 h-5 ${streak > 0 ? 'text-orange-500' : 'text-slate-400'}`} />
-            <span className="text-sm font-medium text-slate-500 dark:text-slate-400">Study Streak</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="text-[22px] font-semibold tracking-[-0.018em] text-ink">Question bank</h2>
+            <div className="mt-1 text-[13px] text-faint">
+              {filtered.length} of {rows.length} shown
+              {filterSummary && ` · ${filterSummary}`}
+            </div>
           </div>
-          <div className="flex items-baseline gap-1 mb-2">
-            <span className={`text-2xl font-bold ${streak > 0 ? 'text-orange-600 dark:text-orange-500' : 'text-slate-400'}`}>{streak}</span>
-            <span className="text-xs text-slate-400 font-medium">{streak === 1 ? 'day' : 'days'}</span>
-          </div>
-          <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 mb-1.5">
-            <div
-              className="bg-orange-500 h-2 rounded-full transition-all duration-500"
-              style={{ width: `${Math.min((todayCount / dailyGoal) * 100, 100)}%` }}
-            />
-          </div>
-          <div className="text-xs text-slate-400 dark:text-slate-500 font-medium">
-            {todayCount} / {dailyGoal} today
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              onClick={() => onNavigate('settings')}
+              className="flex items-center gap-2 rounded-ctl border border-chip-border bg-card px-3.5 py-2.5 text-[13px] font-medium text-ink hover:bg-chip"
+            >
+              <Upload className="h-[15px] w-[15px]" />
+              Import CSV
+            </button>
+            {onStartStudySession && filtered.length > 0 && (
+              <button
+                onClick={() => drill(filtered.map((r) => r.question.id), 'Bank drill')}
+                className="flex items-center gap-2 rounded-ctl bg-accent px-3.5 py-2.5 text-[13px] font-semibold text-white hover:bg-accent-hover"
+              >
+                <Play className="h-[14px] w-[14px] fill-current" />
+                Drill these {filtered.length}
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Quick Actions */}
-        <div className="col-span-2 grid grid-cols-3 gap-3">
-          <button
-            onClick={handleRandomPick}
-            disabled={pickingRandom || domainsLoading || questionsLoading}
-            className="flex flex-col items-center justify-center p-4 bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 hover:bg-blue-50 dark:hover:bg-blue-500/10 hover:border-blue-200 dark:hover:border-blue-500/30 transition-all duration-200 active:scale-95 group disabled:opacity-50"
-          >
-            <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-500 mb-1.5 group-hover:scale-110 transition-transform" />
-            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">Study Random</span>
-          </button>
-          <button
-            onClick={onStartStudySession ? handleIncorrectDrill : handleReviewIncorrect}
-            disabled={pickingRandom || domainsLoading || questionsLoading}
-            className="flex flex-col items-center justify-center p-4 bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 hover:bg-rose-50 dark:hover:bg-rose-500/10 hover:border-rose-200 dark:hover:border-rose-500/30 transition-all duration-200 active:scale-95 group disabled:opacity-50"
-          >
-            <ListChecks className="w-5 h-5 text-rose-600 dark:text-rose-500 mb-1.5 group-hover:scale-110 transition-transform" />
-            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">Drill Mistakes</span>
-          </button>
-          <button
-            onClick={handleWeakAreaDrill}
-            disabled={pickingRandom || domainsLoading || questionsLoading || !onStartStudySession}
-            className="flex flex-col items-center justify-center p-4 bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 hover:bg-purple-50 dark:hover:bg-purple-500/10 hover:border-purple-200 dark:hover:border-purple-500/30 transition-all duration-200 active:scale-95 group disabled:opacity-50"
-          >
-            <BrainCircuit className="w-5 h-5 text-purple-600 dark:text-purple-500 mb-1.5 group-hover:scale-110 transition-transform" />
-            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">Weak Areas</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Control Bar */}
-      <div className="sticky top-[73px] z-30 bg-[#f8fafc]/90 dark:bg-[#0f172a]/90 backdrop-blur-md py-4 -mx-4 px-4 sm:mx-0 sm:px-0">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <div className="flex min-w-[200px] flex-1 items-center gap-2.5 rounded-ctl border border-line bg-card px-3.5 py-2.5">
+            <Search className="h-[15px] w-[15px] flex-shrink-0 text-faint" />
             <input
-              type="text"
-              placeholder="Search concepts, keywords..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 bg-white dark:bg-[#1e293b] border border-slate-200/60 dark:border-slate-800/60 rounded-xl text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all shadow-sm font-medium"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search question text or keywords"
+              className="min-w-0 flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-faint focus:outline-none"
             />
           </div>
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={`flex items-center justify-center gap-2 px-6 py-3 rounded-xl border font-medium transition-all shadow-sm active:scale-95 ${
-              showFilters 
-                ? 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100' 
-                : 'bg-white dark:bg-[#1e293b] border-slate-200/60 dark:border-slate-800/60 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-            }`}
-          >
-            <SlidersHorizontal className="w-5 h-5" />
-            <span className="hidden sm:inline">Filters</span>
-            <ChevronDown className={`w-4 h-4 transition-transform ${showFilters ? 'rotate-180' : ''}`} />
-          </button>
+          <label className="flex items-center gap-2 rounded-ctl border border-line bg-card px-3.5 py-2.5 text-[12.5px] text-muted">
+            <span className="whitespace-nowrap">Sort:</span>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as BankSort)}
+              className="bg-transparent text-[12.5px] font-medium text-ink focus:outline-none"
+            >
+              {(Object.keys(BANK_SORT_LABELS) as BankSort[]).map((key) => (
+                <option key={key} value={key}>
+                  {BANK_SORT_LABELS[key]}
+                </option>
+              ))}
+            </select>
+            <ChevronsUpDown className="h-[13px] w-[13px] flex-shrink-0 text-faint" />
+          </label>
         </div>
 
-        {/* Collapsible Filters */}
-        {showFilters && (
-          <div className="mt-3 bg-white dark:bg-[#1e293b] border border-slate-200/60 dark:border-slate-800/60 rounded-2xl shadow-sm p-5 space-y-6 animate-in slide-in-from-top-2 fade-in duration-200">
-            {/* Domain Filter */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
-                Knowledge Domain
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {domains.map((domain) => (
-                  <button
-                    key={domain}
-                    onClick={() => handleDomainChange(domain)}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors border ${
-                      selectedDomain === domain
-                        ? 'bg-blue-600 border-blue-600 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    {domain}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Status Filter */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">
-                Question Status
-              </label>
-              <div className="flex flex-wrap gap-2">
+        {selected.size > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-sunk px-4 py-2.5">
+            <span className="text-[13px] font-medium text-ink">{selected.size} selected</span>
+            <div className="flex flex-wrap items-center gap-3 text-[13px] font-medium">
+              {onStartStudySession && (
                 <button
-                  onClick={() => handleStatusChange('unanswered')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    answerStatusFilter === 'unanswered'
-                      ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
+                  onClick={() => drill(Array.from(selected), 'Selected questions')}
+                  className="flex items-center gap-1.5 text-accent"
                 >
-                  Unanswered
+                  <Play className="h-[13px] w-[13px] fill-current" />
+                  Drill selected
                 </button>
-                <button
-                  onClick={() => handleStatusChange('answeredCorrectly')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    answerStatusFilter === 'answeredCorrectly'
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-500/20'
-                  }`}
-                >
-                  Mastered
-                </button>
-                <button
-                  onClick={() => handleStatusChange('answeredIncorrectly')}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    answerStatusFilter === 'answeredIncorrectly'
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-500/20'
-                  }`}
-                >
-                  Needs Review
-                </button>
-                <div className="w-px h-8 bg-slate-200 dark:bg-slate-700 mx-2 self-center hidden sm:block"></div>
-                <button
-                  onClick={() => setBookmarkFilter(!bookmarkFilter)}
-                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 ${
-                    bookmarkFilter
-                      ? 'bg-amber-500 text-white'
-                      : 'bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-500/20'
-                  }`}
-                >
-                  <Bookmark className={`w-4 h-4 ${bookmarkFilter ? 'fill-white' : ''}`} />
-                  Bookmarked
-                </button>
-              </div>
+              )}
+              <button onClick={bulkBookmark} disabled={working} className="text-muted disabled:opacity-50">
+                Bookmark
+              </button>
+              <button onClick={bulkReset} disabled={working} className="text-alert disabled:opacity-50">
+                Reset attempts
+              </button>
+              <button onClick={() => setSelected(new Set())} className="text-faint">
+                Clear
+              </button>
             </div>
           </div>
         )}
-      </div>
 
-      {/* Questions List */}
-      <div className="space-y-4 pt-2">
-        {questionsLoading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader className="w-8 h-8 animate-spin text-blue-600" />
-          </div>
-        ) : filteredQuestions.length === 0 ? (
-          <div className="bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-12 text-center">
-            <Target className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-4" />
-            <p className="text-slate-600 dark:text-slate-400 font-medium">No questions match your current filters.</p>
-          </div>
-        ) : (
-          filteredQuestions.map((question) => (
-            <QuestionCard
-              key={question.id}
-              question={question}
-              isBookmarked={bookmarkedIds.has(question.id)}
-              onSelect={() => onSelectQuestion(question.id)}
-            />
-          ))
-        )}
+        <BankTable
+          rows={filtered}
+          selected={selected}
+          onToggleRow={(id) => setSelected((prev) => toggleSet(prev, id))}
+          onToggleAll={() =>
+            setSelected((prev) =>
+              prev.size === filtered.length
+                ? new Set()
+                : new Set(filtered.map((row) => row.question.id))
+            )
+          }
+          onOpen={onSelectQuestion}
+        />
       </div>
     </div>
   );
 }
 
-interface QuestionCardProps {
-  question: any;
-  isBookmarked: boolean;
-  onSelect: () => void;
-}
-
-function QuestionCard({ question, isBookmarked, onSelect }: QuestionCardProps) {
-  const { status, loading } = useAnswerStatus(question.id);
-
+function FilterRail({
+  statusCounts,
+  statusFilters,
+  domainFilters,
+  domains,
+  onToggleStatus,
+  onToggleDomain,
+}: {
+  statusCounts: Record<BankStatusFilter, number>;
+  statusFilters: Set<BankStatusFilter>;
+  domainFilters: Set<string>;
+  domains: { domain: string; name: string }[];
+  onToggleStatus: (key: BankStatusFilter) => void;
+  onToggleDomain: (domain: string) => void;
+}) {
   return (
-    <button
-      onClick={onSelect}
-      className="w-full text-left bg-white dark:bg-[#1e293b] rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 hover:border-blue-300 dark:hover:border-blue-500/50 hover:shadow-md transition-all duration-200 p-5 group active:scale-[0.99] relative overflow-hidden"
-    >
-      {/* Subtle status indicator edge */}
-      {!loading && status !== 'unanswered' && (
-        <div className={`absolute left-0 top-0 bottom-0 w-1 ${
-          status === 'answeredCorrectly' ? 'bg-emerald-500' : 'bg-rose-500'
-        }`} />
-      )}
-
-      {/* Top Row: Meta info */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-bold text-slate-400 tracking-wider">
-            #{question.id}
-          </span>
-          <span className="px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold rounded-md truncate max-w-[200px] sm:max-w-[300px] flex items-center gap-1.5">
-            <Folder className="w-3.5 h-3.5" />
-            {question.domainName || question.domain}
-          </span>
+    <aside className="flex flex-shrink-0 flex-col gap-5 lg:w-[196px]">
+      <div>
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+          Status
         </div>
-        {isBookmarked && (
-          <Bookmark className="w-5 h-5 text-amber-500 fill-amber-500 shrink-0" />
-        )}
+        <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
+          {STATUS_FILTERS.map(({ key, label }) => (
+            <FilterToggle
+              key={key}
+              label={label}
+              count={statusCounts[key]}
+              active={statusFilters.has(key)}
+              onClick={() => onToggleStatus(key)}
+            />
+          ))}
+        </div>
       </div>
 
-      {/* Question Stem */}
-      <p className="text-slate-800 dark:text-slate-200 font-medium line-clamp-2 leading-relaxed mb-4 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
-        {question.stem}
-      </p>
-
-      {/* Bottom Row: Status Badge */}
-      {!loading && (
-        <div className="flex justify-between items-center mt-auto">
-          <div className="flex items-center gap-1.5">
-            <div className={`w-2 h-2 rounded-full ${
-              status === 'answeredCorrectly' ? 'bg-emerald-500' :
-              status === 'answeredIncorrectly' ? 'bg-rose-500' :
-              'bg-slate-300 dark:bg-slate-600'
-            }`} />
-            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {status === 'answeredCorrectly' ? 'Mastered' :
-               status === 'answeredIncorrectly' ? 'Needs Review' :
-               'Unattempted'}
-            </span>
+      {domains.length > 0 && (
+        <div>
+          <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+            Domain
           </div>
-          
-          <span className="text-xs font-bold text-blue-600 dark:text-blue-500 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-            Study <Search className="w-3 h-3" />
-          </span>
+          <div className="flex flex-wrap gap-1.5 lg:flex-col lg:gap-0.5">
+            {domains.map(({ domain, name }) => (
+              <FilterToggle
+                key={domain}
+                label={name}
+                active={domainFilters.has(domain)}
+                onClick={() => onToggleDomain(domain)}
+              />
+            ))}
+          </div>
         </div>
       )}
+    </aside>
+  );
+}
+
+function FilterToggle({
+  label,
+  count,
+  active,
+  onClick,
+}: {
+  label: string;
+  count?: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left text-[13px] transition-colors ${
+        active ? 'bg-card font-medium text-ink' : 'text-muted hover:text-ink'
+      }`}
+    >
+      <span
+        className={`flex h-[15px] w-[15px] flex-shrink-0 items-center justify-center rounded-[4px] border ${
+          active ? 'border-accent bg-accent text-white' : 'border-chip-border bg-card'
+        }`}
+      >
+        {active && <Check className="h-[11px] w-[11px]" strokeWidth={3} />}
+      </span>
+      <span className="min-w-0 truncate">{label}</span>
+      {count !== undefined && <span className="ml-auto flex-shrink-0 text-faint">{count}</span>}
     </button>
+  );
+}
+
+function BankTable({
+  rows,
+  selected,
+  onToggleRow,
+  onToggleAll,
+  onOpen,
+}: {
+  rows: BankRow[];
+  selected: Set<number>;
+  onToggleRow: (id: number) => void;
+  onToggleAll: () => void;
+  onOpen: (id: number) => void;
+}) {
+  if (rows.length === 0) {
+    return (
+      <div className="mt-4 rounded-card border border-line bg-card px-6 py-12 text-center text-[14px] text-muted">
+        Nothing matches those filters.
+      </div>
+    );
+  }
+
+  const allSelected = rows.length > 0 && selected.size === rows.length;
+
+  return (
+    <div className="mt-3 overflow-hidden rounded-card border border-line bg-card">
+      {/* Desktop table */}
+      <div className="hidden lg:block">
+        <div className="grid grid-cols-[34px_58px_1fr_150px_74px_78px_104px_34px] items-center gap-2 border-b border-line bg-sunk px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.07em] text-faint">
+          <button onClick={onToggleAll} aria-label="Select all rows" className="flex justify-center">
+            <CheckBox checked={allSelected} />
+          </button>
+          <span>No.</span>
+          <span>Question</span>
+          <span>Domain</span>
+          <span className="text-right">Attempts</span>
+          <span className="text-right">Last</span>
+          <span className="text-right">Next review</span>
+          <span />
+        </div>
+        {rows.map((row) => (
+          <div
+            key={row.question.id}
+            className="grid grid-cols-[34px_58px_1fr_150px_74px_78px_104px_34px] items-center gap-2 border-b border-line-hair px-4 py-3 text-[13.5px] last:border-b-0 hover:bg-sunk"
+          >
+            <button
+              onClick={() => onToggleRow(row.question.id)}
+              aria-label={`Select question ${row.question.id}`}
+              className="flex justify-center"
+            >
+              <CheckBox checked={selected.has(row.question.id)} />
+            </button>
+            <span className="text-muted">{String(row.question.id).padStart(3, '0')}</span>
+            <button
+              onClick={() => onOpen(row.question.id)}
+              className="min-w-0 truncate text-left text-ink hover:text-accent"
+              title={row.question.stem}
+            >
+              {row.question.stem}
+            </button>
+            <span className="truncate text-muted">{row.question.domainName || row.question.domain}</span>
+            <span className="text-right text-muted">{row.attempts}</span>
+            <span className="text-right">
+              <LastResult result={row.lastResult} />
+            </span>
+            <span className="text-right text-muted">{ReviewService.formatDue(row.dueAt)}</span>
+            <span className="flex justify-center text-faint">
+              {row.isBookmarked && <Bookmark className="h-[14px] w-[14px] fill-current" />}
+              {!row.isBookmarked && row.isFlagged && <Flag className="h-[14px] w-[14px] fill-current" />}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Mobile rows — the canvas never draws a phone bank, so it stays a list */}
+      <div className="lg:hidden">
+        {rows.map((row) => (
+          <div
+            key={row.question.id}
+            className="flex items-start gap-3 border-b border-line-hair px-4 py-3.5 last:border-b-0"
+          >
+            <button
+              onClick={() => onToggleRow(row.question.id)}
+              aria-label={`Select question ${row.question.id}`}
+              className="mt-0.5"
+            >
+              <CheckBox checked={selected.has(row.question.id)} />
+            </button>
+            <button onClick={() => onOpen(row.question.id)} className="min-w-0 flex-1 text-left">
+              <div className="line-clamp-2 text-[14px] leading-[1.45] text-ink">{row.question.stem}</div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-faint">
+                <span>{String(row.question.id).padStart(3, '0')}</span>
+                <span>·</span>
+                <span className="truncate">{row.question.domainName || row.question.domain}</span>
+                <span>·</span>
+                <span>
+                  {row.attempts} attempt{row.attempts === 1 ? '' : 's'}
+                </span>
+                {row.dueAt && (
+                  <>
+                    <span>·</span>
+                    <span>{ReviewService.formatDue(row.dueAt)}</span>
+                  </>
+                )}
+              </div>
+            </button>
+            <div className="flex flex-shrink-0 items-center gap-2 pt-0.5">
+              <LastResult result={row.lastResult} />
+              {row.isBookmarked && <Bookmark className="h-[14px] w-[14px] fill-current text-faint" />}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CheckBox({ checked }: { checked: boolean }) {
+  return (
+    <span
+      className={`flex h-[15px] w-[15px] items-center justify-center rounded-[4px] border ${
+        checked ? 'border-accent bg-accent text-white' : 'border-chip-border bg-card'
+      }`}
+    >
+      {checked && <Check className="h-[11px] w-[11px]" strokeWidth={3} />}
+    </span>
+  );
+}
+
+function LastResult({ result }: { result: 'correct' | 'incorrect' | null }) {
+  if (!result) return <span className="text-faint">—</span>;
+  return (
+    <span
+      className={`inline-block rounded-[5px] px-2 py-0.5 text-[11.5px] font-medium ${
+        result === 'correct' ? 'bg-accent-wash text-accent' : 'bg-alert-wash text-alert'
+      }`}
+    >
+      {result === 'correct' ? 'Correct' : 'Wrong'}
+    </span>
   );
 }

@@ -24,4 +24,11 @@ export class FlagService {
     return new Set(flags.map((f) => f.questionId));
   }
 
+  /** Every question flagged during any mock exam, across all sessions. */
+  static async getExamFlaggedIds(): Promise<Set<number>> {
+    const flags = await db.questionFlags.toArray();
+    return new Set(
+      flags.filter((f) => f.context.startsWith('exam')).map((f) => f.questionId)
+    );
+  }
 }

@@ -65,4 +65,22 @@ export class StudyActivityService {
   static setDailyGoal(target: number): void {
     localStorage.setItem(DAILY_GOAL_KEY, String(target));
   }
+
+  /**
+   * One entry per day for the last `days` days, including the days with no
+   * activity — the per-day chart needs the gaps as much as the bars.
+   */
+  static async getRecentDays(days: number): Promise<{ date: string; studied: number; correct: number }[]> {
+    const all = await db.studyActivity.toArray();
+    const byDate = new Map(all.map((a) => [a.date, a]));
+    const now = new Date();
+    const out: { date: string; studied: number; correct: number }[] = [];
+    for (let offset = days - 1; offset >= 0; offset--) {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      const found = byDate.get(key);
+      out.push({ date: key, studied: found?.questionsStudied ?? 0, correct: found?.questionsCorrect ?? 0 });
+    }
+    return out;
+  }
 }

@@ -2,6 +2,7 @@ import { UserAnswer, AnswerStatus } from '../types/index';
 import { db } from '../db/database';
 import { QuestionService } from './QuestionService';
 import { StudyActivityService } from './StudyActivityService';
+import { ReviewService } from './ReviewService';
 
 export class AnswerService {
   /**
@@ -40,6 +41,10 @@ export class AnswerService {
 
     // Track daily study activity
     StudyActivityService.recordActivity(isCorrect).catch(() => {});
+
+    // Answering grades the question implicitly: right is a "good" review,
+    // wrong is a lapse that brings it back within minutes.
+    ReviewService.recordAnswer(questionId, isCorrect).catch(() => {});
 
     return { isCorrect, userAnswerId: userAnswer.id };
   }
@@ -182,5 +187,14 @@ export class AnswerService {
       isCorrect: lastAnswer?.isCorrect ?? false,
       lastAnsweredAt: lastAnswer?.answeredAt,
     };
+  }
+
+  /**
+   * Clear every attempt and the review schedule for a set of questions, so
+   * they return to the bank as never-attempted.
+   */
+  static async resetAttempts(questionIds: number[]): Promise<void> {
+    await db.userAnswers.where('questionId').anyOf(questionIds).delete();
+    await db.reviewSchedule.where('questionId').anyOf(questionIds).delete();
   }
 }

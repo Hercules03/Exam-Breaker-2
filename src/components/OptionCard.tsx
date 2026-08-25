@@ -1,5 +1,6 @@
 import React from 'react';
-import { CheckCircle2, Circle, XCircle } from 'lucide-react';
+import { Check } from 'lucide-react';
+import LatexText from './LatexText';
 
 interface OptionCardProps {
   letter: string;
@@ -8,6 +9,8 @@ interface OptionCardProps {
   status?: 'correct' | 'incorrect' | 'default';
   onClick: () => void;
   showFeedback: boolean;
+  /** Compact spacing for the answered view, where the card sits above an explanation. */
+  compact?: boolean;
 }
 
 export const OptionCard: React.FC<OptionCardProps> = ({
@@ -16,49 +19,59 @@ export const OptionCard: React.FC<OptionCardProps> = ({
   isSelected,
   status = 'default',
   onClick,
-  showFeedback
+  showFeedback,
+  compact = false,
 }) => {
-  // Logic for dynamic colors based on state
-  const getStyles = () => {
-    if (showFeedback) {
-      if (status === 'correct') return 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-500';
-      if (status === 'incorrect' && isSelected) return 'border-rose-500 bg-rose-50 dark:bg-rose-500/10 text-rose-900 dark:text-rose-100 ring-1 ring-rose-500';
-    }
-    if (isSelected) return 'border-blue-500 bg-blue-50 dark:bg-blue-500/10 text-blue-900 dark:text-blue-100 ring-1 ring-blue-500';
-    return 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/50 hover:border-slate-300 dark:hover:border-slate-700';
-  };
+  const isCorrect = showFeedback && status === 'correct';
+  const isWrongPick = showFeedback && status === 'incorrect' && isSelected;
 
-  const getIcon = () => {
-    if (showFeedback) {
-      if (status === 'correct') return <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-500/10" />;
-      if (status === 'incorrect' && isSelected) return <XCircle className="w-5 h-5 text-rose-500 fill-rose-500/10" />;
-    }
-    return isSelected 
-      ? <Circle className="w-5 h-5 text-blue-500 fill-blue-500" /> 
-      : <Circle className="w-5 h-5 text-slate-300 dark:text-slate-600" />;
-  };
+  // One accent for correct, one for the wrong pick, nothing else carries colour.
+  const shell = isCorrect
+    ? 'border-[1.5px] border-accent-border bg-accent-wash'
+    : isWrongPick
+      ? 'border-[1.5px] border-alert bg-alert-soft'
+      : isSelected && !showFeedback
+        ? 'border-[1.5px] border-accent-border bg-accent-wash'
+        : 'border border-line bg-card hover:border-chip-border';
+
+  const badge = isCorrect
+    ? 'bg-accent text-white'
+    : isWrongPick
+      ? 'bg-alert text-white'
+      : isSelected && !showFeedback
+        ? 'bg-accent text-white'
+        : 'border border-chip-border bg-chip text-dim';
+
+  const body =
+    showFeedback && !isCorrect && !isWrongPick ? 'text-muted' : isCorrect ? 'text-ink font-medium' : 'text-ink';
+
+  const size = compact ? 'h-6 w-6 text-[12.5px]' : 'h-[26px] w-[26px] text-[13px]';
+  const pad = compact ? 'px-4 py-3.5' : 'px-4 py-[15px]';
+  const type = compact ? 'text-[14.5px]' : 'text-[15px]';
 
   return (
     <button
       onClick={onClick}
       disabled={showFeedback}
-      className={`group w-full flex items-start gap-4 p-4 rounded-2xl border-2 text-left transition-all duration-200 active:scale-[0.98] ${getStyles()}`}
+      aria-pressed={isSelected}
+      className={`flex w-full items-start gap-3.5 rounded-card text-left transition-colors ${pad} ${shell} disabled:cursor-default`}
     >
-      <div className="flex-shrink-0 mt-0.5">
-        <span className={`flex items-center justify-center w-7 h-7 rounded-lg text-sm font-bold transition-colors ${
-          isSelected ? 'bg-blue-500 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-        }`}>
-          {letter}
-        </span>
-      </div>
-      
-      <div className="flex-grow text-[15px] font-medium leading-relaxed pt-0.5">
-        {text}
-      </div>
+      <span
+        className={`flex flex-shrink-0 items-center justify-center rounded-[7px] font-semibold ${size} ${badge}`}
+      >
+        {letter}
+      </span>
 
-      <div className="flex-shrink-0 mt-0.5 opacity-80 group-active:scale-110 transition-transform">
-        {getIcon()}
-      </div>
+      <span className={`flex-1 leading-[1.5] ${type} ${body}`}>
+        <LatexText>{text}</LatexText>
+      </span>
+
+      {isCorrect && <Check className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 text-accent" />}
+      {isWrongPick && (
+        <span className="mt-1 flex-shrink-0 text-[11px] font-semibold uppercase tracking-[0.05em] text-alert">
+          You
+        </span>
+      )}
     </button>
   );
 };

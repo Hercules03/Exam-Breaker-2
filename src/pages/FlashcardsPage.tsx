@@ -1,305 +1,355 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Loader, RotateCcw, ArrowLeft, ArrowRight, Shuffle, Layers, ChevronLeft } from 'lucide-react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { X, Shuffle, Bookmark } from 'lucide-react';
 import { FlashcardService, Flashcard } from '../services/FlashcardService';
 import { useDomains } from '../hooks/useQuestions';
+import { ReviewService } from '../services/ReviewService';
+import { ReviewGrade, ReviewSchedule } from '../types/index';
+import { useBookmark } from '../hooks/useBookmarks';
 import LatexText from '../components/LatexText';
+import { EmptyState } from '../components/EmptyState';
+import { Layers } from 'lucide-react';
 
 interface FlashcardsPageProps {
   onBack: () => void;
 }
 
+type Scope = { kind: 'all' } | { kind: 'due' } | { kind: 'domain'; domain: string };
+
+const GRADES: { grade: ReviewGrade; label: string; alert?: boolean; recommended?: boolean }[] = [
+  { grade: 'again', label: 'Again', alert: true },
+  { grade: 'hard', label: 'Hard' },
+  { grade: 'good', label: 'Good', recommended: true },
+  { grade: 'easy', label: 'Easy' },
+];
+
 export default function FlashcardsPage({ onBack }: FlashcardsPageProps) {
   const { domains } = useDomains();
   const [allCards, setAllCards] = useState<Flashcard[]>([]);
   const [cards, setCards] = useState<Flashcard[]>([]);
+  const [dueIds, setDueIds] = useState<Set<number>>(new Set());
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [flipped, setFlipped] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [selectedDomain, setSelectedDomain] = useState<string | undefined>();
+  const [scope, setScope] = useState<Scope>({ kind: 'all' });
   const [started, setStarted] = useState(false);
+  const [schedules, setSchedules] = useState<Map<number, ReviewSchedule>>(new Map());
 
-  // Load cards
   useEffect(() => {
     setLoading(true);
-    FlashcardService.getAllFlashcards(selectedDomain).then((result) => {
+    Promise.all([
+      FlashcardService.getAllFlashcards(),
+      ReviewService.getDueQuestionIds(),
+      ReviewService.getScheduleMap(),
+    ]).then(([result, due, scheduleMap]) => {
       setAllCards(result);
-      setCards(FlashcardService.shuffle(result));
-      setCurrentIndex(0);
-      setFlipped(false);
+      setDueIds(new Set(due));
+      setSchedules(scheduleMap);
       setLoading(false);
     });
-  }, [selectedDomain]);
-
-  const handleFlip = useCallback(() => {
-    setFlipped((f) => !f);
   }, []);
 
-  const handleNext = useCallback(() => {
-    if (currentIndex < cards.length - 1) {
-      setCurrentIndex((i) => i + 1);
-      setFlipped(false);
-    }
-  }, [currentIndex, cards.length]);
+  const scoped = useMemo(() => {
+    if (scope.kind === 'due') return allCards.filter((c) => dueIds.has(c.questionId));
+    if (scope.kind === 'domain') return allCards.filter((c) => c.domain === scope.domain);
+    return allCards;
+  }, [allCards, dueIds, scope]);
 
-  const handlePrev = useCallback(() => {
-    if (currentIndex > 0) {
-      setCurrentIndex((i) => i - 1);
-      setFlipped(false);
-    }
-  }, [currentIndex]);
+  const start = useCallback(() => {
+    setCards(FlashcardService.shuffle(scoped));
+    setCurrentIndex(0);
+    setRevealed(false);
+    setStarted(true);
+  }, [scoped]);
 
   const handleShuffle = useCallback(() => {
-    setCards(FlashcardService.shuffle(allCards));
+    setCards((prev) => FlashcardService.shuffle(prev));
     setCurrentIndex(0);
-    setFlipped(false);
-  }, [allCards]);
-
-  const handleRestart = useCallback(() => {
-    setCurrentIndex(0);
-    setFlipped(false);
+    setRevealed(false);
   }, []);
 
-  // Keyboard shortcuts
+  const advance = useCallback(() => {
+    setRevealed(false);
+    setCurrentIndex((i) => i + 1);
+  }, []);
+
+  const card = cards[currentIndex];
+
+  const handleGrade = useCallback(
+    async (grade: ReviewGrade) => {
+      if (!card) return;
+      const next = await ReviewService.recordReview(card.questionId, grade);
+      setSchedules((prev) => new Map(prev).set(card.questionId, next));
+      advance();
+    },
+    [card, advance]
+  );
+
   useEffect(() => {
     if (!started) return;
     const handler = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      switch (e.key) {
-        case ' ':
-        case 'Enter':
-          e.preventDefault();
-          handleFlip();
-          break;
-        case 'ArrowRight':
-          handleNext();
-          break;
-        case 'ArrowLeft':
-          handlePrev();
-          break;
-        case 'Escape':
-          onBack();
-          break;
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        setRevealed((r) => !r);
+      } else if (e.key === 'ArrowRight') {
+        advance();
+      } else if (e.key === 'ArrowLeft') {
+        setCurrentIndex((i) => Math.max(0, i - 1));
+        setRevealed(false);
+      } else if (e.key === 'Escape') {
+        onBack();
+      } else if (revealed && ['1', '2', '3', '4'].includes(e.key)) {
+        handleGrade(GRADES[Number(e.key) - 1].grade);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [started, handleFlip, handleNext, handlePrev, onBack]);
+  }, [started, advance, onBack, revealed, handleGrade]);
 
-  // Setup view
+  if (loading) {
+    return <div className="py-24 text-center text-sm text-faint">Loading…</div>;
+  }
+
+  if (allCards.length === 0) {
+    return (
+      <div className="mx-auto max-w-xl px-5 py-10">
+        <EmptyState
+          icon={<Layers className="h-6 w-6" />}
+          title="No flashcards yet"
+          description="Flashcards are built from the key terms in your imported questions. Import a bank whose Key words column holds Term: definition pairs."
+          actionLabel="Go back"
+          onAction={onBack}
+        />
+      </div>
+    );
+  }
+
   if (!started) {
     return (
-      <div className="max-w-2xl mx-auto space-y-6">
-        <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)] border border-slate-200/60 dark:border-slate-800/60 p-8">
-          <div className="flex items-center gap-4 mb-8 pb-6 border-b border-slate-100 dark:border-slate-800/50">
-            <div className="p-3 bg-blue-50 dark:bg-blue-500/10 rounded-2xl">
-              <Layers className="w-8 h-8 text-blue-600 dark:text-blue-500" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Flashcards</h2>
-              <p className="text-slate-500 dark:text-slate-400 mt-1">Learn key terms and definitions</p>
-            </div>
+      <div className="mx-auto max-w-xl px-5 py-8">
+        <div className="rounded-card border border-line bg-card p-7">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+            Flashcards
+          </div>
+          <h2 className="mt-2 text-[26px] font-semibold tracking-[-0.02em] text-ink">Key terms</h2>
+          <p className="mt-3 text-[14.5px] leading-[1.65] text-muted">
+            Grade each term and it schedules itself. Grading feeds the same review queue as the
+            questions it came from.
+          </p>
+
+          <div className="my-6 h-px bg-line-hair" />
+
+          <div className="mb-3 text-sm font-semibold text-ink">Scope</div>
+          <div className="flex flex-wrap gap-2">
+            <ScopeChip
+              label={`All · ${allCards.length}`}
+              active={scope.kind === 'all'}
+              onClick={() => setScope({ kind: 'all' })}
+            />
+            <ScopeChip
+              label={`Due today · ${allCards.filter((c) => dueIds.has(c.questionId)).length}`}
+              active={scope.kind === 'due'}
+              onClick={() => setScope({ kind: 'due' })}
+            />
+            {domains.map((d) => (
+              <ScopeChip
+                key={d}
+                label={d}
+                active={scope.kind === 'domain' && scope.domain === d}
+                onClick={() => setScope({ kind: 'domain', domain: d })}
+              />
+            ))}
           </div>
 
-          {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader className="w-8 h-8 animate-spin text-blue-600" />
-            </div>
-          ) : allCards.length === 0 ? (
-            <div className="text-center py-12">
-              <Layers className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-              <p className="text-slate-500 dark:text-slate-400 font-medium">No flashcards available. Import questions with keywords first.</p>
-            </div>
-          ) : (
-            <div className="space-y-8">
-              {/* Domain Filter */}
-              {domains.length > 0 && (
-                <div>
-                  <label className="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4 block">
-                    Focus Domain
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => setSelectedDomain(undefined)}
-                      className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border-2 ${
-                        !selectedDomain
-                          ? 'bg-slate-900 dark:bg-slate-100 border-slate-900 dark:border-slate-100 text-white dark:text-slate-900'
-                          : 'bg-white dark:bg-[#1e293b] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      All ({allCards.length})
-                    </button>
-                    {domains.map((d) => {
-                      return (
-                        <button
-                          key={d}
-                          onClick={() => setSelectedDomain(d)}
-                          className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border-2 ${
-                            selectedDomain === d
-                              ? 'bg-slate-900 dark:bg-slate-100 border-slate-900 dark:border-slate-100 text-white dark:text-slate-900'
-                              : 'bg-white dark:bg-[#1e293b] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                          }`}
-                        >
-                          {d}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              <div className="bg-slate-50 dark:bg-slate-800/50 rounded-2xl p-5 border border-slate-100 dark:border-slate-700/50 text-center">
-                <p className="text-3xl font-black text-slate-800 dark:text-slate-200">{cards.length}</p>
-                <p className="text-sm font-medium text-slate-500 mt-1">cards ready to study</p>
-              </div>
-
-              <button
-                onClick={() => { handleShuffle(); setStarted(true); }}
-                disabled={cards.length === 0}
-                className="w-full py-4 bg-blue-600 text-white font-bold text-lg rounded-2xl hover:bg-blue-700 transition-all active:scale-[0.98] disabled:bg-slate-200 dark:disabled:bg-slate-800 shadow-sm flex items-center justify-center gap-2"
-              >
-                <Shuffle className="w-5 h-5" />
-                Start Studying
-              </button>
-            </div>
-          )}
+          <button
+            onClick={start}
+            disabled={scoped.length === 0}
+            className="mt-7 flex h-14 w-full items-center justify-center gap-2 rounded-[10px] bg-accent text-[16px] font-semibold text-white disabled:bg-chip disabled:text-faint"
+          >
+            <Shuffle className="h-[17px] w-[17px]" />
+            Review {scoped.length} card{scoped.length === 1 ? '' : 's'}
+          </button>
+          <button onClick={onBack} className="mt-3 w-full py-2 text-[13px] text-muted">
+            Back
+          </button>
         </div>
       </div>
     );
   }
 
-  // Study view
-  const card = cards[currentIndex];
-  const progress = cards.length > 0 ? ((currentIndex + 1) / cards.length) * 100 : 0;
-  const isLast = currentIndex === cards.length - 1;
+  if (!card) {
+    return (
+      <SessionDone
+        total={cards.length}
+        onRestart={() => {
+          handleShuffle();
+        }}
+        onBack={onBack}
+      />
+    );
+  }
+
+  const progress = ((currentIndex + 1) / cards.length) * 100;
+  const schedule = schedules.get(card.questionId);
+  const intervals = ReviewService.nextIntervals(schedule);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 pb-40">
-      {/* Header Bar */}
-      <div className="bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-4">
-        <div className="flex items-center justify-between mb-3">
-          <button
-            onClick={onBack}
-            className="flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            Exit
-          </button>
-          <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-1 rounded-lg text-sm font-bold tracking-wide">
-            {currentIndex + 1} <span className="text-slate-400 font-medium">/ {cards.length}</span>
-          </span>
-          <div className="flex gap-2">
-            <button
-              onClick={handleShuffle}
-              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors active:scale-90"
-              aria-label="Shuffle"
-              title="Shuffle cards"
-            >
-              <Shuffle className="w-4 h-4 text-slate-500" />
-            </button>
-            <button
-              onClick={handleRestart}
-              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors active:scale-90"
-              aria-label="Restart"
-              title="Go to first card"
-            >
-              <RotateCcw className="w-4 h-4 text-slate-500" />
-            </button>
-          </div>
-        </div>
-        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5">
-          <div
-            className="bg-blue-500 h-1.5 rounded-full transition-all duration-300"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
+    <div className="flex min-h-screen flex-col bg-paper">
+      <div className="h-[3px] flex-shrink-0 bg-line-soft">
+        <div className="h-[3px] bg-ink-surface transition-[width]" style={{ width: `${progress}%` }} />
       </div>
 
-      {/* Flip Card */}
-      {card && (
+      <header className="flex flex-shrink-0 items-center justify-between px-[18px] py-3.5">
+        <button onClick={onBack} aria-label="Leave review" className="text-muted">
+          <X className="h-5 w-5" />
+        </button>
+        <div className="text-center">
+          <div className="text-[13px] font-semibold text-ink">
+            {scope.kind === 'due' ? 'Due today' : scope.kind === 'domain' ? scope.domain : 'All terms'}
+          </div>
+          <div className="text-[11.5px] text-faint">
+            {currentIndex + 1} of {cards.length}
+          </div>
+        </div>
+        <button onClick={handleShuffle} aria-label="Shuffle" className="text-faint">
+          <Shuffle className="h-[19px] w-[19px]" />
+        </button>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3.5 px-[18px] pb-5 pt-3">
         <button
-          onClick={handleFlip}
-          className="w-full cursor-pointer focus:outline-none text-left"
-          aria-label={flipped ? 'Show term' : 'Show definition'}
+          onClick={() => setRevealed((r) => !r)}
+          className="flex flex-1 flex-col rounded-[14px] border border-line bg-card px-6 py-7 text-left"
+          aria-label={revealed ? 'Hide the definition' : 'Reveal the definition'}
         >
-          {!flipped ? (
-            <div className="rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-8 md:p-10 flex flex-col items-center justify-center text-center bg-white dark:bg-[#1e293b] min-h-[280px]">
-              <span className="px-3 py-1 bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs font-bold uppercase tracking-wider rounded-lg mb-6">
-                Term
-              </span>
-              <h2 className="text-2xl md:text-3xl font-bold text-slate-900 dark:text-slate-100 leading-relaxed break-words w-full">
-                <LatexText>{card.term}</LatexText>
-              </h2>
-              <p className="text-sm text-slate-400 mt-6">Tap to reveal definition</p>
-            </div>
-          ) : (
-            <div className="rounded-3xl shadow-sm border border-blue-200/60 dark:border-blue-800/40 p-8 md:p-10 flex flex-col items-center text-center bg-blue-50/50 dark:bg-blue-500/5 min-h-[280px] max-h-[60vh] overflow-y-auto">
-              <span className="px-3 py-1 bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 text-xs font-bold uppercase tracking-wider rounded-lg mb-6 flex-shrink-0">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">Term</div>
+          <div className="mt-3 text-[27px] font-semibold leading-[1.25] tracking-[-0.015em] text-ink">
+            <LatexText>{card.term}</LatexText>
+          </div>
+
+          {revealed ? (
+            <>
+              <div className="my-[22px] h-px bg-line-hair" />
+              <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
                 Definition
-              </span>
-              <div className="text-lg md:text-xl font-medium text-slate-800 dark:text-slate-200 leading-relaxed break-words w-full">
+              </div>
+              <div className="mt-2.5 text-[16px] leading-[1.6] text-ink">
                 <LatexText>{card.definition}</LatexText>
               </div>
-              <div className="mt-6 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg flex-shrink-0">
-                <span className="text-xs font-medium text-slate-500">
-                  {card.domainName || card.domain}
-                </span>
-              </div>
-            </div>
+            </>
+          ) : (
+            <div className="mt-8 text-[13px] text-faint">Tap, or press space, to reveal</div>
           )}
-        </button>
-      )}
 
-      {/* Completion Card */}
-      {isLast && flipped && (
-        <div className="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50 dark:border-emerald-500/20 rounded-2xl p-6 text-center">
-          <p className="text-emerald-700 dark:text-emerald-400 font-bold">You've reviewed all {cards.length} cards!</p>
-          <div className="flex gap-3 justify-center mt-4">
-            <button
-              onClick={handleRestart}
-              className="px-5 py-2.5 bg-emerald-600 text-white font-semibold rounded-xl hover:bg-emerald-700 transition-colors active:scale-95 text-sm"
-            >
-              Review Again
-            </button>
-            <button
-              onClick={() => { handleShuffle(); }}
-              className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors active:scale-95 text-sm"
-            >
-              Shuffle & Restart
-            </button>
+          <div className="mt-auto flex items-center justify-between pt-5 text-[12px] text-faint">
+            <span>{card.domainName || card.domain}</span>
+            {schedule && <span>seen {schedule.repetitions + schedule.lapses}×</span>}
           </div>
-        </div>
-      )}
+        </button>
 
-      {/* Navigation */}
-      <div className="fixed bottom-[4.5rem] md:bottom-0 left-0 right-0 z-50 px-4 pb-3 pt-2 bg-white/80 dark:bg-[#0f172a]/80 backdrop-blur-xl border-t border-slate-200/60 dark:border-slate-800/60">
-        <div className="max-w-2xl mx-auto flex gap-3">
-          <button
-            onClick={handlePrev}
-            disabled={currentIndex === 0}
-            className="px-6 py-4 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Prev
-          </button>
-          <button
-            onClick={handleFlip}
-            className="flex-1 py-4 bg-blue-600 text-white font-semibold text-lg rounded-xl hover:bg-blue-700 transition-colors shadow-sm active:scale-[0.98]"
-          >
-            {flipped ? 'Show Term' : 'Flip Card'}
-          </button>
-          <button
-            onClick={handleNext}
-            disabled={isLast}
-            className="px-6 py-4 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-          >
-            Next
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-        <p className="text-center text-xs text-slate-400 mt-2 hidden md:block">
-          Space/Enter to flip &middot; Arrow keys to navigate &middot; Esc to exit
-        </p>
+        {revealed && (
+          <div className="flex flex-shrink-0 flex-col gap-2">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+              How well did you know it?
+            </div>
+            <div className="flex gap-2">
+              {GRADES.map(({ grade, label, alert, recommended }) => (
+                <button
+                  key={grade}
+                  onClick={() => handleGrade(grade)}
+                  className={`flex h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-[10px] ${
+                    recommended
+                      ? 'border-[1.5px] border-accent-border bg-accent-wash'
+                      : 'border border-chip-border bg-card'
+                  }`}
+                >
+                  <span
+                    className={`text-sm font-semibold ${
+                      alert ? 'text-alert' : recommended ? 'text-accent' : 'text-ink'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                  <span className={`text-[11px] ${recommended ? 'text-accent' : 'text-faint'}`}>
+                    {ReviewService.formatInterval(intervals[grade])}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      <FlashcardFooter questionId={card.questionId} />
+    </div>
+  );
+}
+
+function FlashcardFooter({ questionId }: { questionId: number }) {
+  const { isBookmarked, toggle } = useBookmark(questionId);
+  return (
+    <div
+      className="flex flex-shrink-0 items-center justify-between px-[18px] pt-1 text-[12px] text-faint"
+      style={{ paddingBottom: 'calc(1.125rem + env(safe-area-inset-bottom))' }}
+    >
+      <span className="hidden sm:inline">Space to flip · ← → to move · 1–4 to grade</span>
+      <span className="sm:hidden">Space to flip</span>
+      <button onClick={toggle} className="flex items-center gap-1.5">
+        <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current text-ink' : ''}`} />
+        {isBookmarked ? 'Saved' : 'Save term'}
+      </button>
+    </div>
+  );
+}
+
+function SessionDone({
+  total,
+  onRestart,
+  onBack,
+}: {
+  total: number;
+  onRestart: () => void;
+  onBack: () => void;
+}) {
+  return (
+    <div className="mx-auto max-w-xl px-5 py-16 text-center">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+        Review complete
+      </div>
+      <div className="mt-3 text-[48px] font-normal leading-none tracking-[-0.04em] text-ink">{total}</div>
+      <p className="mt-3 text-[14.5px] text-muted">
+        {total === 1 ? 'card graded' : 'cards graded'}. Each one is scheduled to come back when it
+        should.
+      </p>
+      <div className="mt-8 flex gap-2.5">
+        <button
+          onClick={onRestart}
+          className="h-14 flex-1 rounded-[10px] border border-chip-border bg-card text-[15.5px] font-semibold text-ink"
+        >
+          Go again
+        </button>
+        <button
+          onClick={onBack}
+          className="h-14 flex-1 rounded-[10px] bg-accent text-[15.5px] font-semibold text-white"
+        >
+          Done
+        </button>
       </div>
     </div>
+  );
+}
+
+function ScopeChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-ctl px-3.5 py-2 text-[13px] font-medium transition-colors ${
+        active
+          ? 'bg-ink-surface text-ink-inverse'
+          : 'border border-line bg-card text-muted hover:border-chip-border'
+      }`}
+    >
+      {label}
+    </button>
   );
 }

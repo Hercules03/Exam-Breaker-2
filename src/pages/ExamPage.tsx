@@ -1,675 +1,695 @@
-import { useState, useEffect } from 'react';
-import { Timer, CheckCircle, XCircle, Loader, AlertCircle, Play, ListOrdered, Hash, Flag, ChevronDown, ChevronUp, TrendingUp, Target, Brain } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Play, Flag, ChevronDown, X } from 'lucide-react';
 import { useExam } from '../hooks/useExam';
 import { useDomains } from '../hooks/useQuestions';
-import { useScrollDirection } from '../hooks/useScrollDirection';
+import { useExamHistory } from '../hooks/useExamHistory';
 import { useFlag, useFlaggedIds } from '../hooks/useFlag';
-import { ExamConfig } from '../types/index';
+import { ExamConfig, StudySessionConfig } from '../types/index';
 import { PageType } from '../App';
 import LatexText from '../components/LatexText';
 import QuestionExplanation from '../components/QuestionExplanation';
+import { Sparkline } from '../components/Sparkline';
+import { ExportService } from '../services/ExportService';
+import { ReadinessService } from '../services/ReadinessService';
 import { formatTime, safePercent } from '../utils/formatting';
+
+/** A domain is only counted as passed at or above this share. */
+const DOMAIN_PASS_MARK = 70;
+const SCALED_PASS_MARK = 700;
 
 interface ExamPageProps {
   onNavigate: (page: PageType, questionId?: number, domain?: string) => void;
+  onSessionActiveChange?: (active: boolean) => void;
+  onStartStudySession?: (config: StudySessionConfig) => void;
 }
 
-export default function ExamPage({ onNavigate }: ExamPageProps) {
+export default function ExamPage({ onNavigate, onSessionActiveChange, onStartStudySession }: ExamPageProps) {
   const exam = useExam();
 
+  const inProgress = Boolean(exam.session && !exam.result);
+  useEffect(() => {
+    onSessionActiveChange?.(inProgress);
+    return () => onSessionActiveChange?.(false);
+  }, [inProgress, onSessionActiveChange]);
+
   if (exam.result) {
-    return <CATExamResults exam={exam} onNavigate={onNavigate} />;
+    return <ExamResults exam={exam} onNavigate={onNavigate} onStartStudySession={onStartStudySession} />;
   }
-
   if (exam.session) {
-    return <CATExamInProgress exam={exam} />;
+    return <ExamInProgress exam={exam} />;
   }
-
-  return <CATExamSetup exam={exam} />;
+  return <ExamSetup exam={exam} />;
 }
 
-// Helper: compute question range from time
 function computeQuestionRange(timeLimitMinutes: number): { min: number; max: number } {
   const min = Math.max(5, Math.round((timeLimitMinutes / 180) * 100));
   const max = Math.max(min + 2, Math.round((timeLimitMinutes / 180) * 150));
   return { min, max };
 }
 
-// --- Setup View ---
-function CATExamSetup({ exam }: { exam: ReturnType<typeof useExam> }) {
+// --------------------------------------------------------------------------
+// Setup
+// --------------------------------------------------------------------------
+
+function ExamSetup({ exam }: { exam: ReturnType<typeof useExam> }) {
   const { domains } = useDomains();
+  const { results } = useExamHistory();
   const [timeLimit, setTimeLimit] = useState(180);
   const [domain, setDomain] = useState<string | undefined>();
+  const [explanationsAtEnd, setExplanationsAtEnd] = useState(true);
 
   const { min, max } = computeQuestionRange(timeLimit);
+  const lastResult = results[0];
 
   const handleStart = () => {
-    const config: ExamConfig = {
-      timeLimitMinutes: timeLimit,
-      minQuestions: min,
-      maxQuestions: max,
-      domain,
-    };
+    const config: ExamConfig = { timeLimitMinutes: timeLimit, minQuestions: min, maxQuestions: max, domain };
     exam.startExam(config);
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-[0_2px_12px_-4px_rgba(0,0,0,0.05)] border border-slate-200/60 dark:border-slate-800/60 p-8">
-        <div className="flex items-center gap-4 mb-8 pb-6 border-b border-slate-100 dark:border-slate-800/50">
-          <div className="p-3 bg-blue-50 dark:bg-blue-500/10 rounded-2xl">
-            <Brain className="w-8 h-8 text-blue-600 dark:text-blue-500" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">CAT Exam Simulation</h2>
-            <p className="text-slate-500 dark:text-slate-400 mt-1">Computerized Adaptive Testing</p>
-          </div>
+    <div className="mx-auto max-w-2xl">
+      <div className="rounded-card border border-line bg-card p-7">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+          New mock exam
         </div>
+        <h2 className="mt-2 text-[26px] font-semibold tracking-[-0.02em] text-ink">
+          Adaptive simulation
+        </h2>
+        <p className="mt-3 max-w-[58ch] text-[14.5px] leading-[1.65] text-muted">
+          Questions adjust to your ability as you go. The exam ends once the estimate is confident or
+          the maximum is reached. You cannot return to a previous question. Pass mark is{' '}
+          {SCALED_PASS_MARK} of 1000, scaled.
+        </p>
 
-        {/* CAT Info */}
-        <div className="bg-blue-50/50 dark:bg-blue-500/5 border border-blue-200/50 dark:border-blue-500/20 rounded-2xl p-5 mb-8">
-          <p className="text-sm text-blue-800 dark:text-blue-300 leading-relaxed">
-            Questions adapt to your ability level in real-time. The exam ends early when confident in your result, or at the maximum question count. You <span className="font-semibold">cannot go back</span> to previous questions. Passing score: <span className="font-semibold">700 / 1000</span>.
-          </p>
-        </div>
+        <div className="my-7 h-px bg-line-hair" />
 
-        <div className="space-y-8">
-          {/* Time Limit */}
+        <div className="flex flex-col gap-7">
           <div>
-            <label className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4">
-              <Timer className="w-4 h-4 text-slate-400" />
-              Time Limit (minutes)
-            </label>
+            <div className="mb-3.5 flex items-baseline justify-between">
+              <span className="text-sm font-semibold text-ink">Time limit</span>
+              <span className="text-[13px] text-faint">
+                {min}–{max} questions
+              </span>
+            </div>
             <div className="grid grid-cols-5 gap-2">
               {[15, 30, 60, 90, 180].map((n) => (
                 <button
                   key={n}
                   onClick={() => setTimeLimit(n)}
-                  className={`py-3 rounded-xl font-medium transition-all active:scale-95 border-2 ${
+                  className={`rounded-ctl py-2.5 text-sm font-medium transition-colors ${
                     timeLimit === n
-                      ? 'bg-blue-50/50 dark:bg-blue-500/10 border-blue-500 text-blue-700 dark:text-blue-400'
-                      : 'bg-white dark:bg-[#1e293b] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-blue-300 dark:hover:border-slate-600'
+                      ? 'border-[1.5px] border-accent-border bg-accent-wash text-accent'
+                      : 'border border-line bg-card text-muted hover:border-chip-border'
                   }`}
                 >
                   {n}
                 </button>
               ))}
             </div>
-            <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-              Adaptive range: <span className="font-semibold text-slate-700 dark:text-slate-300">{min} - {max} questions</span>
-            </p>
           </div>
 
-          {/* Domain Filter */}
           {domains.length > 0 && (
             <div>
-              <label className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4">
-                <ListOrdered className="w-4 h-4 text-slate-400" />
-                Focus Domain
-              </label>
+              <div className="mb-3 text-sm font-semibold text-ink">Scope</div>
               <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => setDomain(undefined)}
-                  className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border-2 ${
-                    !domain
-                      ? 'bg-slate-900 dark:bg-slate-100 border-slate-900 dark:border-slate-100 text-white dark:text-slate-900'
-                      : 'bg-white dark:bg-[#1e293b] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  All Domains
-                </button>
+                <ScopeChip label="All domains" active={!domain} onClick={() => setDomain(undefined)} />
                 {domains.map((d) => (
-                  <button
-                    key={d}
-                    onClick={() => setDomain(d)}
-                    className={`px-4 py-2.5 rounded-xl text-sm font-medium transition-colors border-2 ${
-                      domain === d
-                        ? 'bg-slate-900 dark:bg-slate-100 border-slate-900 dark:border-slate-100 text-white dark:text-slate-900'
-                        : 'bg-white dark:bg-[#1e293b] border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {d}
-                  </button>
+                  <ScopeChip key={d} label={d} active={domain === d} onClick={() => setDomain(d)} />
                 ))}
               </div>
             </div>
           )}
+
+          <div className="flex items-center justify-between gap-6 rounded-card border border-line bg-paper px-4 py-3.5">
+            <div>
+              <div className="text-[14px] font-medium text-ink">Show explanations at the end only</div>
+              <div className="mt-0.5 text-[12.5px] text-faint">Matches real exam conditions</div>
+            </div>
+            <Toggle checked={explanationsAtEnd} onChange={setExplanationsAtEnd} label="Show explanations at the end only" />
+          </div>
         </div>
 
-        <button
-          onClick={handleStart}
-          disabled={exam.loading}
-          className="w-full mt-10 py-4 bg-blue-600 text-white font-bold text-lg rounded-2xl hover:bg-blue-700 transition-all active:scale-[0.98] disabled:bg-slate-200 dark:disabled:bg-slate-800 shadow-sm flex items-center justify-center gap-2"
-        >
-          {exam.loading ? (
-            <Loader className="w-6 h-6 animate-spin" />
-          ) : (
-            <>
-              <Play className="w-5 h-5 fill-current" />
-              Begin CAT Simulation
-            </>
+        <div className="mt-8 flex items-center gap-4">
+          <button
+            onClick={handleStart}
+            disabled={exam.loading}
+            className="flex items-center gap-2 rounded-ctl bg-accent px-5 py-3 text-[15px] font-semibold text-white hover:bg-accent-hover disabled:bg-chip disabled:text-faint"
+          >
+            <Play className="h-[15px] w-[15px] fill-current" />
+            {exam.loading ? 'Preparing…' : 'Begin exam'}
+          </button>
+          {lastResult && (
+            <span className="text-[13px] text-faint">
+              Last: {lastResult.catData?.scaledScore ?? `${lastResult.percentage}%`},{' '}
+              {relativeDay(new Date(lastResult.completedAt))}
+            </span>
           )}
-        </button>
+        </div>
       </div>
     </div>
   );
 }
 
-// --- CAT In Progress View ---
-function CATExamInProgress({ exam }: { exam: ReturnType<typeof useExam> }) {
-  const { session, currentQuestion, timeRemaining, questionsAnswered, minQuestions, maxQuestions, selectedAnswer, setSelectedAnswer } = exam;
+function ScopeChip({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`rounded-ctl px-3.5 py-2 text-[13px] font-medium transition-colors ${
+        active
+          ? 'bg-ink-surface text-ink-inverse'
+          : 'border border-line bg-card text-muted hover:border-chip-border'
+      }`}
+    >
+      {label}
+    </button>
+  );
+}
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-[26px] w-[44px] flex-shrink-0 items-center rounded-full transition-colors ${
+        checked ? 'bg-accent' : 'bg-chip-border'
+      }`}
+    >
+      <span
+        className={`inline-block h-[20px] w-[20px] transform rounded-full bg-white transition-transform ${
+          checked ? 'translate-x-[21px]' : 'translate-x-[3px]'
+        }`}
+      />
+    </button>
+  );
+}
+
+// --------------------------------------------------------------------------
+// In progress — full bleed, no navigation
+// --------------------------------------------------------------------------
+
+function ExamInProgress({ exam }: { exam: ReturnType<typeof useExam> }) {
+  const {
+    session,
+    currentQuestion,
+    timeRemaining,
+    questionsAnswered,
+    minQuestions,
+    maxQuestions,
+    selectedAnswer,
+    setSelectedAnswer,
+  } = exam;
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
-  const barHidden = useScrollDirection();
   const flagContext = session ? `exam-${session.id}` : 'exam';
-  const { refresh: refreshFlags } = useFlaggedIds(flagContext);
+  const { isFlagged, toggle: toggleFlag } = useFlag(currentQuestion?.id ?? 0, flagContext);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toUpperCase();
+      if (['A', 'B', 'C', 'D'].includes(key)) {
+        setSelectedAnswer(key);
+      } else if (e.key === 'Enter' && selectedAnswer) {
+        exam.submitAnswer(selectedAnswer);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [selectedAnswer, setSelectedAnswer, exam]);
 
   if (!session || !currentQuestion) {
     return (
-      <div className="max-w-2xl mx-auto bg-white dark:bg-[#1e293b] rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-10 text-center">
-        <p className="text-slate-600 dark:text-slate-400">No questions available for this configuration.</p>
+      <div className="mx-auto mt-16 max-w-md rounded-card border border-line bg-card p-8 text-center">
+        <p className="mb-6 text-muted">No questions available for this configuration.</p>
         <button
           onClick={exam.resetExam}
-          className="mt-6 px-6 py-3 bg-blue-600 text-white font-medium rounded-xl hover:bg-blue-700 transition-colors active:scale-95"
+          className="rounded-ctl bg-accent px-5 py-2.5 text-sm font-semibold text-white"
         >
-          Go Back
+          Go back
         </button>
       </div>
     );
   }
 
   const questionNumber = questionsAnswered + 1;
-  const isTimeLow = timeRemaining <= 120;
-  const hasAnswer = !!selectedAnswer;
-
-  // Progress: show as fraction of min-max range
-  const progressPercentage = Math.min(100, (questionsAnswered / minQuestions) * 100);
-
-  const handleSubmit = async () => {
-    if (!selectedAnswer) return;
-    await exam.submitAnswer(selectedAnswer);
-  };
-
-  return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-40">
-      {/* Sticky Header */}
-      <div className="sticky top-[73px] z-30 bg-white/90 dark:bg-[#1e293b]/90 backdrop-blur-md rounded-2xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-4 -mx-2 px-6 sm:mx-0 sm:px-6">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-3">
-            <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-1 rounded-lg text-sm font-bold tracking-wide">
-              Q{questionNumber} <span className="text-slate-400 font-medium">of {minQuestions}-{maxQuestions}</span>
-            </span>
-            <span className="bg-blue-50 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400 px-2.5 py-1 rounded-lg text-xs font-semibold">
-              CAT
-            </span>
-          </div>
-
-          <div className={`flex items-center gap-2 px-3 py-1 rounded-lg font-mono text-lg font-bold tracking-tight ${
-            isTimeLow
-              ? 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400 animate-pulse'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
-          }`}>
-            <Timer className="w-5 h-5" />
-            {formatTime(timeRemaining)}
-          </div>
-        </div>
-
-        {/* Progress Bar */}
-        <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5">
-          <div
-            className="bg-blue-500 h-1.5 rounded-full transition-all duration-300"
-            style={{ width: `${progressPercentage}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Question with Flag */}
-      <CATQuestionWithFlag
-        question={currentQuestion}
-        selectedAnswer={selectedAnswer || undefined}
-        onSelect={setSelectedAnswer}
-        flagContext={flagContext}
-        onFlagToggle={refreshFlags}
-      />
-
-      {/* Fixed Bottom Action Bar */}
-      <div className={`fixed left-0 right-0 z-50 px-4 pb-3 pt-2 pointer-events-none transition-all duration-300 ease-in-out ${barHidden ? 'bottom-0 translate-y-full md:bottom-0 md:translate-y-full' : 'bottom-[4.5rem] translate-y-0 md:bottom-0 md:translate-y-0'}`}>
-        <div className="max-w-3xl mx-auto mb-2 text-center pointer-events-auto">
-          <button
-             onClick={() => setShowQuitConfirm(true)}
-             className="text-sm font-medium text-slate-400 hover:text-rose-500 transition-colors"
-          >
-            End Simulation Early
-          </button>
-        </div>
-        <div className="max-w-3xl mx-auto flex gap-3 pointer-events-auto">
-          <button
-            onClick={handleSubmit}
-            disabled={!hasAnswer || exam.loading}
-            className={`flex-1 py-4 font-semibold text-lg rounded-xl transition-colors shadow-sm active:scale-[0.98] ${
-              hasAnswer
-                ? 'bg-blue-600 text-white hover:bg-blue-700'
-                : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed'
-            }`}
-          >
-            {exam.loading ? (
-              <Loader className="w-5 h-5 animate-spin mx-auto" />
-            ) : (
-              'Submit & Continue'
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Quit Confirmation */}
-      {showQuitConfirm && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-[60] animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-xl max-w-sm w-full p-8 border border-slate-200/50 dark:border-slate-700/50 scale-in-95">
-            <div className="w-16 h-16 bg-rose-100 dark:bg-rose-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
-              <AlertCircle className="w-8 h-8 text-rose-600 dark:text-rose-400" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100 text-center mb-2">Quit Simulation?</h3>
-            <p className="text-slate-500 dark:text-slate-400 text-center mb-8">All current progress will be lost and won't be saved to your history.</p>
-            <div className="flex gap-3">
-              <button onClick={() => setShowQuitConfirm(false)} className="flex-1 py-3 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold rounded-xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors active:scale-95">Cancel</button>
-              <button onClick={exam.resetExam} className="flex-1 py-3 bg-rose-600 text-white font-semibold rounded-xl hover:bg-rose-700 transition-colors active:scale-95">Quit Exam</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// --- Single Exam Question (uses Question object directly for CAT) ---
-function CATQuestion({ question, selectedAnswer, onSelect }: {
-  question: { stem: string; optionA: string; optionB: string; optionC: string; optionD: string; correctAnswer: string; domain: string; domainName: string };
-  selectedAnswer?: string;
-  onSelect: (answer: string) => void;
-}) {
-  const isMultiAnswer = question.correctAnswer.includes(',');
-  const selectedSet = new Set(selectedAnswer ? selectedAnswer.split(',') : []);
-
-  const handleToggle = (option: string) => {
-    if (isMultiAnswer) {
-      const next = new Set(selectedSet);
-      if (next.has(option)) {
-        next.delete(option);
-      } else {
-        next.add(option);
-      }
-      onSelect(Array.from(next).sort().join(','));
-    } else {
-      onSelect(option);
-    }
-  };
-
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const key = e.key.toUpperCase();
-      if (['A', 'B', 'C', 'D'].includes(key)) {
-        handleToggle(key);
-      }
-    };
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
-  }, [selectedAnswer, isMultiAnswer]);
-
+  const progress = Math.min(100, (questionsAnswered / minQuestions) * 100);
   const options = ['A', 'B', 'C', 'D'] as const;
-  const optionMap = { A: question.optionA, B: question.optionB, C: question.optionC, D: question.optionD };
 
   return (
-    <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-6 md:p-8">
-      <div className="mb-6">
-        <span className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold rounded-lg tracking-wide uppercase">
-          {question.domainName || question.domain}
-        </span>
+    <div className="flex min-h-screen flex-col bg-paper">
+      <header className="flex flex-shrink-0 items-center justify-between px-5 py-4 lg:px-9">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[15px] font-semibold text-ink">Question {questionNumber}</span>
+          <span className="text-[13px] text-faint">
+            of {minQuestions}–{maxQuestions}
+          </span>
+        </div>
+        <div className="flex items-center gap-4">
+          <button
+            onClick={toggleFlag}
+            className={`flex items-center gap-1.5 text-[13px] ${isFlagged ? 'font-semibold text-ink' : 'text-muted'}`}
+          >
+            <Flag className={`h-[15px] w-[15px] ${isFlagged ? 'fill-current' : ''}`} />
+            Flag
+          </button>
+          <span
+            className={`text-[15px] font-semibold ${timeRemaining <= 120 ? 'text-alert' : 'text-ink'}`}
+          >
+            {formatTime(timeRemaining)}
+          </span>
+        </div>
+      </header>
+
+      <div className="h-[3px] flex-shrink-0 bg-line-soft">
+        <div className="h-[3px] bg-ink-surface transition-[width]" style={{ width: `${progress}%` }} />
       </div>
-      <h2 className="text-xl md:text-2xl font-semibold text-slate-900 dark:text-slate-100 mb-8 leading-relaxed">
-        <LatexText>{question.stem}</LatexText>
-      </h2>
-      {isMultiAnswer && (
-        <div className="mb-4 px-4 py-3 bg-amber-50 dark:bg-amber-500/10 border border-amber-200/50 dark:border-amber-500/20 rounded-xl text-amber-800 dark:text-amber-400 text-sm font-medium">
-          This question has multiple correct answers. Select all that apply.
+
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-5 pb-8 pt-8 lg:px-9">
+        <h2 className="mb-[26px] text-[19px] font-semibold leading-[1.5] text-ink lg:text-[21px]">
+          <LatexText>{currentQuestion.stem}</LatexText>
+        </h2>
+
+        <div className="flex flex-col gap-2.5">
+          {options.map((option) => {
+            const active = selectedAnswer === option;
+            return (
+              <button
+                key={option}
+                onClick={() => setSelectedAnswer(option)}
+                className={`flex w-full items-start gap-3.5 rounded-card px-4 py-[15px] text-left transition-colors ${
+                  active
+                    ? 'border-[1.5px] border-accent-border bg-accent-wash'
+                    : 'border border-line bg-card hover:border-chip-border'
+                }`}
+              >
+                <span
+                  className={`flex h-[26px] w-[26px] flex-shrink-0 items-center justify-center rounded-[7px] text-[13px] font-semibold ${
+                    active ? 'bg-accent text-white' : 'border border-chip-border bg-chip text-dim'
+                  }`}
+                >
+                  {option}
+                </span>
+                <span className="flex-1 text-[15px] leading-[1.5] text-ink">
+                  <LatexText>{currentQuestion[`option${option}`] as string}</LatexText>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </main>
+
+      <footer className="flex flex-shrink-0 items-center justify-between gap-4 border-t border-line-soft px-5 py-4 lg:px-9">
+        <span className="hidden text-xs text-faint lg:inline">A–D to answer · Enter to submit</span>
+        <div className="flex flex-1 items-center justify-end gap-3">
+          <button
+            onClick={() => setShowQuitConfirm(true)}
+            className="rounded-ctl border border-chip-border bg-card px-4 py-2.5 text-[13px] font-medium text-muted"
+          >
+            End exam
+          </button>
+          <button
+            onClick={() => selectedAnswer && exam.submitAnswer(selectedAnswer)}
+            disabled={!selectedAnswer}
+            className="rounded-ctl bg-accent px-5 py-2.5 text-[14px] font-semibold text-white disabled:bg-chip disabled:text-faint"
+          >
+            Submit and continue
+          </button>
+        </div>
+      </footer>
+
+      {showQuitConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 px-5">
+          <div className="w-full max-w-sm rounded-card border border-line bg-card p-6">
+            <h3 className="text-[17px] font-semibold text-ink">End the exam now?</h3>
+            <p className="mt-2 text-[14px] leading-[1.6] text-muted">
+              You have answered {questionsAnswered} question{questionsAnswered === 1 ? '' : 's'}. The
+              result will be scored on those alone.
+            </p>
+            <div className="mt-6 flex gap-2.5">
+              <button
+                onClick={() => setShowQuitConfirm(false)}
+                className="flex-1 rounded-ctl border border-chip-border bg-card py-2.5 text-sm font-semibold text-ink"
+              >
+                Keep going
+              </button>
+              <button
+                onClick={() => exam.finishExam('timeUp')}
+                className="flex-1 rounded-ctl bg-alert py-2.5 text-sm font-semibold text-white"
+              >
+                End exam
+              </button>
+            </div>
+          </div>
         </div>
       )}
-      <div className="space-y-3">
-        {options.map((option) => {
-          const isSelected = selectedSet.has(option);
-          return (
-            <button
-              key={option}
-              onClick={() => handleToggle(option)}
-              className={`w-full text-left p-4 md:p-5 border-2 rounded-2xl transition-all duration-200 active:scale-[0.98] ${
-                isSelected
-                  ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-500/10 shadow-sm'
-                  : 'border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#1e293b] hover:bg-slate-50 dark:hover:bg-slate-800/50'
-              }`}
-            >
-              <div className="flex items-start gap-4">
-                <div className={`flex-shrink-0 w-8 h-8 md:w-10 md:h-10 flex items-center justify-center rounded-full border-2 font-bold text-sm md:text-base transition-colors ${
-                  isSelected
-                    ? 'border-blue-500 text-blue-600 dark:text-blue-400 bg-blue-100/50 dark:bg-transparent'
-                    : 'border-slate-300 dark:border-slate-600 text-slate-500 dark:text-slate-400'
-                }`}>
-                  {option}
-                </div>
-                <div className="flex-1 pt-1.5 md:pt-2">
-                  <p className={`font-medium ${isSelected ? 'text-blue-900 dark:text-blue-100' : 'text-slate-900 dark:text-slate-100'}`}>
-                    <LatexText>{optionMap[option]}</LatexText>
-                  </p>
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
 
-// --- CAT Question with Flag button ---
-function CATQuestionWithFlag({ question, selectedAnswer, onSelect, flagContext, onFlagToggle }: {
-  question: { id: number; stem: string; optionA: string; optionB: string; optionC: string; optionD: string; correctAnswer: string; domain: string; domainName: string };
-  selectedAnswer?: string;
-  onSelect: (answer: string) => void;
-  flagContext: string;
-  onFlagToggle: () => void;
+// --------------------------------------------------------------------------
+// Result
+// --------------------------------------------------------------------------
+
+function ExamResults({
+  exam,
+  onNavigate,
+  onStartStudySession,
+}: {
+  exam: ReturnType<typeof useExam>;
+  onNavigate: (page: PageType, questionId?: number, domain?: string) => void;
+  onStartStudySession?: (config: StudySessionConfig) => void;
 }) {
-  const { isFlagged, toggle: toggleFlag } = useFlag(question.id, flagContext);
-
-  return (
-    <div className="relative">
-      <button
-        onClick={async () => { await toggleFlag(); onFlagToggle(); }}
-        className={`absolute top-4 right-4 z-10 p-2.5 rounded-xl transition-all active:scale-90 ${
-          isFlagged
-            ? 'bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400'
-            : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-orange-500'
-        }`}
-        aria-label={isFlagged ? 'Unflag question' : 'Flag for review'}
-      >
-        <Flag className={`w-5 h-5 ${isFlagged ? 'fill-current' : ''}`} />
-      </button>
-      <CATQuestion question={question} selectedAnswer={selectedAnswer} onSelect={onSelect} />
-    </div>
-  );
-}
-
-// --- Ability Trend Sparkline ---
-function AbilityTrendChart({ history }: { history: { questionNumber: number; ability: number; se: number }[] }) {
-  if (history.length < 2) return null;
-
-  const w = 320;
-  const h = 80;
-  const pad = { top: 10, right: 10, bottom: 10, left: 10 };
-  const chartW = w - pad.left - pad.right;
-  const chartH = h - pad.top - pad.bottom;
-
-  const abilities = history.map((h) => h.ability);
-  const minA = Math.min(...abilities, -1);
-  const maxA = Math.max(...abilities, 1);
-  const range = maxA - minA || 1;
-
-  const points = history.map((h, i) => {
-    const x = pad.left + (i / (history.length - 1)) * chartW;
-    const y = pad.top + chartH - ((h.ability - minA) / range) * chartH;
-    return `${x},${y}`;
-  });
-
-  // Passing line at theta = 2.0 (700/1000)
-  const passingTheta = 2.0;
-  const passingY = pad.top + chartH - ((passingTheta - minA) / range) * chartH;
-
-  return (
-    <svg width={w} height={h} className="w-full max-w-xs">
-      {/* Passing threshold line */}
-      {passingTheta >= minA && passingTheta <= maxA && (
-        <line x1={pad.left} y1={passingY} x2={w - pad.right} y2={passingY}
-          stroke="currentColor" className="text-emerald-400 dark:text-emerald-600" strokeWidth="1" strokeDasharray="4 3" />
-      )}
-      {/* Ability line */}
-      <polyline
-        fill="none"
-        stroke="currentColor"
-        className="text-blue-500"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={points.join(' ')}
-      />
-      {/* Final dot */}
-      {history.length > 0 && (() => {
-        const last = history[history.length - 1];
-        const x = pad.left + ((history.length - 1) / (history.length - 1)) * chartW;
-        const y = pad.top + chartH - ((last.ability - minA) / range) * chartH;
-        return <circle cx={x} cy={y} r="3" fill="currentColor" className="text-blue-600" />;
-      })()}
-    </svg>
-  );
-}
-
-// --- CAT Results View ---
-function CATExamResults({ exam, onNavigate }: { exam: ReturnType<typeof useExam>; onNavigate: (page: PageType, questionId?: number, domain?: string) => void }) {
   const { result } = exam;
-  const [saved, setSaved] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [expandedQuestion, setExpandedQuestion] = useState<number | null>(null);
   const flagContext = result?.session ? `exam-${result.session.id}` : 'exam';
   const { ids: flaggedIds } = useFlaggedIds(flagContext);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const [readinessDelta, setReadinessDelta] = useState<{ before: number; after: number } | null>(null);
+
+  useEffect(() => {
+    ReadinessService.snapshotWithPrevious().then(setReadinessDelta).catch(() => setReadinessDelta(null));
+  }, []);
+
+  const missedIds = useMemo(
+    () => (result ? result.questionResults.filter((q) => !q.isCorrect).map((q) => q.questionId) : []),
+    [result]
+  );
 
   if (!result) return null;
 
-  const handleSave = async () => {
-    setSaving(true);
-    await exam.saveToProgress();
-    setSaved(true);
-    setSaving(false);
-  };
-
   const { catData } = result;
-  const passed = catData.passed;
   const flaggedCount = flaggedIds.size;
-  const luckyGuesses = result.questionResults.filter((qr) => qr.isCorrect && flaggedIds.has(qr.questionId)).length;
+  const correctButFlagged = result.questionResults.filter(
+    (qr) => qr.isCorrect && flaggedIds.has(qr.questionId)
+  ).length;
+  const failingDomains = result.domainBreakdown.filter(
+    (d) => safePercent(d.correct, d.total) < DOMAIN_PASS_MARK
+  );
 
   const terminationLabel = {
-    confidence: 'Confidence threshold met',
-    maxQuestions: 'Maximum questions reached',
+    confidence: 'Confident estimate',
+    maxQuestions: 'Maximum reached',
     timeUp: 'Time expired',
   }[catData.terminationReason];
 
+  const avgSeconds =
+    catData.questionsAttempted > 0
+      ? Math.round(
+          (result.session.config.timeLimitMinutes * 60) / Math.max(1, catData.questionsAttempted)
+        )
+      : 0;
+
+  const handleExport = () => {
+    ExportService.downloadAsFile(buildReport(result, catData, flaggedCount, correctButFlagged), 'exam-result.md');
+  };
+
+  const handleDrillMissed = () => {
+    if (missedIds.length === 0 || !onStartStudySession) return;
+    onStartStudySession({ mode: 'incorrect', questionIds: missedIds, label: 'Missed in the mock' });
+  };
+
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-12">
-      {/* Score Header */}
-      <div className={`rounded-3xl shadow-sm border p-10 text-center relative overflow-hidden ${
-        passed
-          ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-200/50 dark:border-emerald-500/20'
-          : 'bg-rose-50 dark:bg-rose-500/10 border-rose-200/50 dark:border-rose-500/20'
-      }`}>
-        <div className={`absolute top-0 left-0 right-0 h-2 ${passed ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-
-        <div className="mb-4">
-          <span className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-bold uppercase tracking-widest ${
-            passed ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400' : 'bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400'
-          }`}>
-            {passed ? 'Exam Passed' : 'Needs Practice'}
-          </span>
-        </div>
-
-        {/* Scaled Score */}
-        <div className={`text-7xl font-black tracking-tight mb-1 ${passed ? 'text-emerald-600 dark:text-emerald-500' : 'text-rose-600 dark:text-rose-500'}`}>
-          {catData.scaledScore}
-        </div>
-        <p className="text-lg font-medium text-slate-400 mb-3">
-          out of 1000
-        </p>
-
-        <p className="text-base font-medium text-slate-600 dark:text-slate-400">
-          {result.score} of {result.totalQuestions} correct ({result.percentage}%)
-        </p>
-
-        {/* CAT Metadata */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-3 text-sm">
-          <span className="flex items-center gap-1.5 px-3 py-1.5 bg-white/60 dark:bg-slate-800/60 rounded-full font-medium text-slate-600 dark:text-slate-300">
-            <Target className="w-3.5 h-3.5" />
-            {catData.questionsAttempted} of {catData.maxQuestions} max
-          </span>
-          <span className="flex items-center gap-1.5 px-3 py-1.5 bg-white/60 dark:bg-slate-800/60 rounded-full font-medium text-slate-600 dark:text-slate-300">
-            <TrendingUp className="w-3.5 h-3.5" />
-            {terminationLabel}
-          </span>
-        </div>
-
-        {flaggedCount > 0 && (
-          <div className="mt-4 flex items-center justify-center gap-3 text-sm">
-            <span className="flex items-center gap-1.5 px-3 py-1 bg-orange-100 dark:bg-orange-500/15 text-orange-700 dark:text-orange-400 rounded-full font-medium">
-              <Flag className="w-3.5 h-3.5" /> {flaggedCount} flagged
-            </span>
-            {luckyGuesses > 0 && (
-              <span className="flex items-center gap-1.5 px-3 py-1 bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 rounded-full font-medium">
-                {luckyGuesses} lucky {luckyGuesses === 1 ? 'guess' : 'guesses'}
-              </span>
-            )}
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+            Adaptive mock · {formatDate(new Date())} · {result.session.config.timeLimitMinutes} minutes
           </div>
-        )}
+          <h2 className="mt-2 text-[24px] font-semibold tracking-[-0.02em] text-ink">Exam result</h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handleExport}
+            className="rounded-ctl border border-chip-border bg-card px-4 py-2.5 text-[13px] font-medium text-ink hover:bg-chip"
+          >
+            Export report
+          </button>
+          {missedIds.length > 0 && onStartStudySession && (
+            <button
+              onClick={handleDrillMissed}
+              className="rounded-ctl bg-accent px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-accent-hover"
+            >
+              Drill the {missedIds.length} you missed
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Ability Trend */}
-      {catData.abilityHistory.length >= 2 && (
-        <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-8">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-4 flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-slate-400" />
-            Ability Trend
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Your estimated ability over the course of the exam. Dashed line = passing threshold.</p>
-          <div className="flex justify-center">
-            <AbilityTrendChart history={catData.abilityHistory} />
+      <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
+        <div className="flex flex-col gap-5">
+          <div className="rounded-card border border-line bg-card p-6">
+            <span
+              className={`inline-flex rounded-[6px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.06em] ${
+                catData.passed ? 'bg-accent text-white' : 'bg-alert text-white'
+              }`}
+            >
+              {catData.passed ? 'Passed' : 'Below the line'}
+            </span>
+            <div className="mt-3.5 flex items-end gap-1.5">
+              <span className="text-[56px] font-normal leading-[0.9] tracking-[-0.04em] text-ink">
+                {catData.scaledScore}
+              </span>
+              <span className="pb-2 text-[15px] text-faint">/ 1000</span>
+            </div>
+            <div className="mt-2 text-[13px] text-muted">
+              {result.score} of {result.totalQuestions} correct · {result.percentage}%
+            </div>
+
+            <div className="relative mt-5 h-[5px] rounded-[3px] bg-line-soft">
+              <div
+                className="absolute inset-y-0 left-0 rounded-[3px] bg-ink-surface"
+                style={{ width: `${Math.min(100, catData.scaledScore / 10)}%` }}
+              />
+              <div
+                className="absolute -top-1 -bottom-1 w-[1.5px] bg-accent"
+                style={{ left: `${SCALED_PASS_MARK / 10}%` }}
+              />
+            </div>
+            <div className="mt-2 flex justify-between text-[11px] text-faint">
+              <span>0</span>
+              <span className="font-semibold text-accent">{SCALED_PASS_MARK} pass</span>
+              <span>1000</span>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-card border border-line bg-card">
+            <Fact label="Ended because" value={terminationLabel} />
+            <Fact
+              label="Questions delivered"
+              value={`${catData.questionsAttempted} of ${catData.maxQuestions}`}
+            />
+            <Fact label="Average per question" value={`${avgSeconds}s`} />
+            <Fact label="Flagged" value={String(flaggedCount)} />
+            <Fact label="Correct but flagged" value={String(correctButFlagged)} last />
           </div>
         </div>
-      )}
 
-      {/* Domain Breakdown */}
-      {result.domainBreakdown.length > 0 && (
-        <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-8">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 mb-6 flex items-center gap-2">
-            <ListOrdered className="w-5 h-5 text-slate-400" />
-            Performance by Domain
-          </h3>
-          <div className="space-y-5">
-            {result.domainBreakdown.map((d) => {
-              const domainPercent = safePercent(d.correct, d.total);
-              const isDomainPass = domainPercent >= 70;
+        <div className="flex flex-col gap-5">
+          {catData.abilityHistory.length >= 2 && (
+            <div className="rounded-card border border-line bg-card p-6">
+              <div className="mb-4 text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+                Ability estimate over the exam
+              </div>
+              <Sparkline
+                values={catData.abilityHistory.map((h) => h.ability)}
+                threshold={0}
+                height={90}
+                ariaLabel="Ability estimate across the exam"
+              />
+              <div className="mt-3 flex justify-between text-[11px] text-faint">
+                <span>Q1</span>
+                <span>dashed line = pass threshold</span>
+                <span>Q{catData.abilityHistory.length}</span>
+              </div>
+            </div>
+          )}
 
-              return (
-                <div key={d.domain}>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">{d.domainName}</span>
-                    <span className={`text-sm font-bold ${isDomainPass ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                      {domainPercent}% <span className="text-slate-400 font-medium ml-1">({d.correct}/{d.total})</span>
+          {result.domainBreakdown.length > 0 && (
+            <div className="overflow-hidden rounded-card border border-line bg-card">
+              <div className="flex items-center justify-between border-b border-line-hair px-5 py-3.5">
+                <span className="text-[14px] font-semibold text-ink">By domain</span>
+                <span className="text-[12px] text-faint">pass mark {DOMAIN_PASS_MARK}% per domain</span>
+              </div>
+              {result.domainBreakdown.map((d) => {
+                const percent = safePercent(d.correct, d.total);
+                const passed = percent >= DOMAIN_PASS_MARK;
+                return (
+                  <div
+                    key={d.domain}
+                    className="grid grid-cols-[1fr_64px_52px_100px] items-center gap-2 border-b border-line-hair px-5 py-3 text-[13.5px] last:border-b-0"
+                  >
+                    <span className="truncate text-ink">{d.domainName || d.domain}</span>
+                    <span className="text-right text-muted">
+                      {d.correct}/{d.total}
+                    </span>
+                    <span className={`text-right ${passed ? 'text-ink' : 'text-alert font-medium'}`}>
+                      {percent}%
+                    </span>
+                    <span className="relative h-1 justify-self-end rounded-[2px] bg-line-soft" style={{ width: 80 }}>
+                      <span
+                        className={`absolute inset-y-0 left-0 rounded-[2px] ${passed ? 'bg-ink-surface' : 'bg-alert'}`}
+                        style={{ width: `${percent}%` }}
+                      />
+                      <span
+                        className="absolute -top-0.5 -bottom-0.5 w-px bg-accent"
+                        style={{ left: `${DOMAIN_PASS_MARK}%` }}
+                      />
                     </span>
                   </div>
-                  <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2">
-                    <div
-                      className={`h-2 rounded-full transition-all ${isDomainPass ? 'bg-emerald-500' : 'bg-rose-500'}`}
-                      style={{ width: `${domainPercent}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+          )}
+
+          <div className="rounded-card border border-line bg-card p-5">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+              What this changes
+            </div>
+            <p className="text-[14px] leading-[1.6] text-ink">
+              {failingDomains.length > 0
+                ? `${numberWord(failingDomains.length)} domain${failingDomains.length === 1 ? '' : 's'} fell below the per-domain pass mark — ${failingDomains.map((d) => d.domainName || d.domain).join(', ')}. `
+                : 'Every domain cleared its pass mark. '}
+              {correctButFlagged > 0 &&
+                `${correctButFlagged} correct answer${correctButFlagged === 1 ? ' was' : 's were'} flagged as a guess, so the true score is likely lower. `}
+              {readinessDelta &&
+                (readinessDelta.after === readinessDelta.before
+                  ? `Readiness holds at ${readinessDelta.after}.`
+                  : `Readiness updated ${readinessDelta.before} → ${readinessDelta.after}.`)}
+            </p>
           </div>
         </div>
-      )}
+      </div>
 
-      {/* Question Results Log */}
-      <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 overflow-hidden">
-        <div className="p-6 md:p-8 border-b border-slate-100 dark:border-slate-800/50">
-          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-            <Hash className="w-5 h-5 text-slate-400" />
-            Question Review
-          </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Expand any question for an inline explanation.</p>
-        </div>
+      <div className="overflow-hidden rounded-card border border-line bg-card">
+        <button
+          onClick={() => setShowLog(!showLog)}
+          className="flex w-full items-center justify-between px-5 py-4 text-left"
+          aria-expanded={showLog}
+        >
+          <span className="text-[14px] font-semibold text-ink">
+            Question by question · {result.questionResults.length}
+          </span>
+          <ChevronDown
+            className={`h-[17px] w-[17px] text-faint transition-transform ${showLog ? 'rotate-180' : ''}`}
+          />
+        </button>
 
-        <div className="divide-y divide-slate-100 dark:divide-slate-800/50">
-          {result.questionResults.map((qr, idx) => {
-            const isExpanded = expandedQuestion === qr.questionId;
+        {showLog &&
+          result.questionResults.map((qr, idx) => {
+            const isExpanded = expanded === qr.questionId;
             return (
-              <div key={qr.questionId}>
+              <div key={qr.questionId} className="border-t border-line-hair">
                 <button
-                  onClick={() => setExpandedQuestion(isExpanded ? null : qr.questionId)}
-                  className="w-full flex items-center justify-between p-4 md:px-8 md:py-5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors text-left group"
+                  onClick={() => setExpanded(isExpanded ? null : qr.questionId)}
+                  className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left"
                 >
-                  <div className="flex items-center gap-4">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ${
-                      qr.isCorrect ? 'bg-emerald-100 dark:bg-emerald-500/20' : 'bg-rose-100 dark:bg-rose-500/20'
-                    }`}>
-                      {qr.isCorrect ? (
-                        <CheckCircle className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
-                      ) : (
-                        <XCircle className="w-6 h-6 text-rose-600 dark:text-rose-400" />
+                  <span className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`h-[5px] w-[5px] flex-shrink-0 rounded-full ${qr.isCorrect ? 'bg-accent' : 'bg-alert'}`}
+                    />
+                    <span className="truncate text-[13.5px] text-ink">
+                      Question {idx + 1}
+                      {flaggedIds.has(qr.questionId) && (
+                        <Flag className="ml-1.5 inline h-3 w-3 fill-current text-faint" />
                       )}
-                    </div>
-                    <div>
-                      <span className="text-sm font-bold text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors flex items-center gap-1.5">
-                        Question {idx + 1}
-                        {flaggedIds.has(qr.questionId) && <Flag className="w-3.5 h-3.5 text-orange-500 fill-orange-500" />}
-                      </span>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Your answer: <span className="font-semibold text-slate-700 dark:text-slate-300">{qr.selectedAnswer || 'Skipped'}</span>
-                        {!qr.isCorrect && <span className="ml-2 text-rose-500 font-semibold">Correct: {qr.correctAnswer}</span>}
-                      </div>
-                    </div>
-                  </div>
-
-                  {isExpanded ? <ChevronUp className="w-5 h-5 text-slate-400" /> : <ChevronDown className="w-5 h-5 text-slate-400" />}
+                    </span>
+                  </span>
+                  <span className="flex-shrink-0 text-[12px] text-faint">
+                    {qr.selectedAnswer || 'Skipped'}
+                    {!qr.isCorrect && ` · answer ${qr.correctAnswer}`}
+                  </span>
                 </button>
                 {isExpanded && (
-                  <div className="px-4 md:px-8 pb-5 border-t border-slate-100 dark:border-slate-800/50 pt-4">
+                  <div className="border-t border-line-hair bg-paper px-5 py-4">
                     <QuestionExplanation
                       questionId={qr.questionId}
                       selectedAnswer={qr.selectedAnswer}
                       correctAnswer={qr.correctAnswer}
                       isCorrect={qr.isCorrect}
+                      showQuestion
                     />
                     <button
                       onClick={() => onNavigate('detail', qr.questionId)}
-                      className="mt-3 text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      className="mt-3 text-[13px] font-semibold text-accent"
                     >
-                      View Full Detail
+                      Open in the bank
                     </button>
                   </div>
                 )}
               </div>
             );
           })}
-        </div>
       </div>
 
-      {/* Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-8">
-        {!saved ? (
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="w-full py-4 bg-blue-600 text-white font-bold text-lg rounded-2xl hover:bg-blue-700 transition-all active:scale-[0.98] shadow-sm disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : 'Save to Progress'}
-          </button>
-        ) : (
-          <div className="w-full py-4 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50 dark:border-emerald-500/20 text-emerald-700 dark:text-emerald-400 font-bold text-lg rounded-2xl flex items-center justify-center gap-2">
-            <CheckCircle className="w-6 h-6" />
-            Saved to History
-          </div>
-        )}
+      <div className="flex justify-end">
         <button
           onClick={exam.resetExam}
-          className="w-full py-4 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-lg rounded-2xl hover:bg-slate-200 dark:hover:bg-slate-700 transition-all active:scale-[0.98]"
+          className="flex items-center gap-2 rounded-ctl border border-chip-border bg-card px-4 py-2.5 text-[13px] font-medium text-ink hover:bg-chip"
         >
-          New Exam
+          <X className="h-4 w-4" />
+          Close result
         </button>
       </div>
     </div>
   );
+}
+
+function Fact({ label, value, last = false }: { label: string; value: string; last?: boolean }) {
+  return (
+    <div
+      className={`flex items-center justify-between px-5 py-3 text-[13px] ${last ? '' : 'border-b border-line-hair'}`}
+    >
+      <span className="text-muted">{label}</span>
+      <span className="font-medium text-ink">{value}</span>
+    </div>
+  );
+}
+
+function buildReport(
+  result: ReturnType<typeof useExam>['result'],
+  catData: NonNullable<ReturnType<typeof useExam>['result']>['catData'],
+  flagged: number,
+  correctButFlagged: number
+): string {
+  if (!result) return '';
+  const lines = [
+    `# Mock exam result`,
+    ``,
+    `Scaled score: ${catData.scaledScore} / 1000 (${catData.passed ? 'passed' : 'below the pass mark'})`,
+    `Raw: ${result.score} of ${result.totalQuestions} correct (${result.percentage}%)`,
+    `Questions delivered: ${catData.questionsAttempted} of ${catData.maxQuestions}`,
+    `Ended because: ${catData.terminationReason}`,
+    `Flagged: ${flagged} · correct but flagged: ${correctButFlagged}`,
+    ``,
+    `## By domain`,
+    ...result.domainBreakdown.map(
+      (d) => `- ${d.domainName || d.domain}: ${d.correct}/${d.total} (${safePercent(d.correct, d.total)}%)`
+    ),
+  ];
+  return lines.join('\n');
+}
+
+function formatDate(date: Date): string {
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
+}
+
+function relativeDay(date: Date): string {
+  const days = Math.round((Date.now() - date.getTime()) / (24 * 60 * 60 * 1000));
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return `${days} days ago`;
+}
+
+function numberWord(n: number): string {
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+  return words[n] ?? String(n);
 }

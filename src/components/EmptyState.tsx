@@ -6,26 +6,46 @@ interface EmptyStateProps {
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  secondaryLabel?: string;
+  onSecondary?: () => void;
 }
 
-export function EmptyState({ icon, title, description, actionLabel, onAction }: EmptyStateProps) {
+export function EmptyState({
+  icon,
+  title,
+  description,
+  actionLabel,
+  onAction,
+  secondaryLabel,
+  onSecondary,
+}: EmptyStateProps) {
   return (
-    <div className="max-w-lg mx-auto mt-12">
-      <div className="bg-white dark:bg-[#1e293b] rounded-3xl shadow-sm border border-slate-200/60 dark:border-slate-800/60 p-10 text-center">
-        <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-full flex items-center justify-center mx-auto mb-6">
-          {icon}
-        </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100 mb-2">{title}</h2>
-        <p className="text-slate-500 dark:text-slate-400 mb-6">{description}</p>
-        {actionLabel && onAction && (
-          <button
-            onClick={onAction}
-            className="px-6 py-3 bg-blue-600 text-white font-semibold rounded-xl hover:bg-blue-700 transition-colors active:scale-95"
-          >
-            {actionLabel}
-          </button>
-        )}
+    <div className="mx-auto mt-10 max-w-md rounded-card border border-line bg-card px-8 py-12 text-center">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-card bg-chip text-faint">
+        {icon}
       </div>
+      <h3 className="mt-[18px] text-lg font-semibold text-ink">{title}</h3>
+      <p className="mx-auto mt-2.5 max-w-[38ch] text-[14px] leading-[1.6] text-muted">{description}</p>
+      {(actionLabel || secondaryLabel) && (
+        <div className="mt-6 flex items-center justify-center gap-2.5">
+          {actionLabel && onAction && (
+            <button
+              onClick={onAction}
+              className="rounded-ctl bg-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-accent-hover"
+            >
+              {actionLabel}
+            </button>
+          )}
+          {secondaryLabel && onSecondary && (
+            <button
+              onClick={onSecondary}
+              className="rounded-ctl border border-chip-border bg-card px-4 py-2.5 text-sm font-semibold text-ink hover:bg-chip"
+            >
+              {secondaryLabel}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

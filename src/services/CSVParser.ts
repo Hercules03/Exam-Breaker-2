@@ -7,6 +7,19 @@ export interface ParseResult {
 
 const VALID_ANSWERS = ['A', 'B', 'C', 'D'];
 
+/** Columns the v2 format must carry, with the spellings accepted for each. */
+const REQUIRED_HEADERS: { label: string; aliases: string[] }[] = [
+  { label: 'No.', aliases: ['no.', 'no'] },
+  { label: 'Question', aliases: ['question'] },
+  { label: 'OptionA', aliases: ['optiona'] },
+  { label: 'OptionB', aliases: ['optionb'] },
+  { label: 'OptionC', aliases: ['optionc'] },
+  { label: 'OptionD', aliases: ['optiond'] },
+  { label: 'Answer', aliases: ['answer'] },
+  { label: 'Why the answer is correct', aliases: ['why the answer is correct'] },
+  { label: 'Why others are incorrect', aliases: ['why others are incorrect'] },
+];
+
 export class CSVParser {
   /**
    * Parse CSV content and return questions with errors
@@ -43,23 +56,14 @@ export class CSVParser {
       const headers = rows[0];
       const normalized = headers.map((h) => h.toLowerCase().trim());
 
-      // Validate v2 format
-      const isV2 =
-        (normalized.includes('no.') || normalized.includes('no')) &&
-        normalized.includes('question') &&
-        normalized.includes('optiona') &&
-        normalized.includes('optionb') &&
-        normalized.includes('optionc') &&
-        normalized.includes('optiond') &&
-        normalized.includes('answer') &&
-        normalized.includes('why the answer is correct') &&
-        normalized.includes('why others are incorrect');
+      // Validate v2 format, naming exactly which columns are absent so the
+      // error screen can tell the user what to fix.
+      const missing = REQUIRED_HEADERS.filter(
+        (required) => !required.aliases.some((alias) => normalized.includes(alias))
+      ).map((required) => required.label);
 
-      if (!isV2) {
-        errors.push({
-          type: 'encodingError',
-          details: 'Unsupported CSV format. Expected v2 headers: No., Question, OptionA, OptionB, OptionC, OptionD, Answer, Domain, Name of domain, Simplified, Why the answer is correct, Why others are incorrect, Key words, Full_Question',
-        });
+      if (missing.length > 0) {
+        errors.push({ type: 'headerMismatch', missing, found: headers.map((h) => h.trim()) });
         return { questions, errors };
       }
 
