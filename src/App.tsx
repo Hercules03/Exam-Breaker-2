@@ -7,7 +7,7 @@ import {
   TrendingUp,
   Settings as SettingsIcon,
   HardDrive,
-  Play,
+  BookOpen,
 } from 'lucide-react';
 import { useTheme } from './hooks/useDarkMode';
 import { useQueues } from './hooks/useQueues';
@@ -22,8 +22,8 @@ import ExamPage from './pages/ExamPage';
 import FlashcardsPage from './pages/FlashcardsPage';
 import StudySessionPage from './pages/StudySessionPage';
 import KeyboardShortcutOverlay from './components/KeyboardShortcutOverlay';
+import CheatSheet from './components/CheatSheet';
 import { StudySessionConfig } from './types/index';
-import { ProgressService } from './services/ProgressService';
 import { QuestionService } from './services/QuestionService';
 import { QueueService } from './services/QueueService';
 
@@ -34,6 +34,7 @@ export type PageType =
   | 'settings'
   | 'detail'
   | 'exam'
+  | 'cheatSheet'
   | 'flashcards'
   | 'studySession';
 export type NavigationMode = 'direct' | 'random';
@@ -49,13 +50,13 @@ interface NavigationState {
 const NAV_ITEMS: { page: PageType; icon: typeof Layers; label: string; short: string }[] = [
   { page: 'today', icon: LayoutDashboard, label: 'Today', short: 'Today' },
   { page: 'list', icon: Layers, label: 'Question bank', short: 'Bank' },
+  { page: 'cheatSheet', icon: BookOpen, label: 'Cheat sheet', short: 'Cheat sheet' },
   { page: 'exam', icon: Timer, label: 'Mock exams', short: 'Mocks' },
   { page: 'flashcards', icon: Wallet, label: 'Flashcards', short: 'Cards' },
   { page: 'analytics', icon: TrendingUp, label: 'Analytics', short: 'Stats' },
 ];
 
-/** The mobile bar carries four destinations either side of the start button. */
-const MOBILE_ITEMS: PageType[] = ['today', 'list', 'exam', 'analytics'];
+const MOBILE_ITEMS: PageType[] = ['today', 'list', 'cheatSheet', 'exam', 'analytics'];
 
 function App() {
   const [themePreference, setThemePreference] = useTheme();
@@ -120,30 +121,6 @@ function App() {
     setNavigationState({ page: 'today' });
   };
 
-  /** The centre button always starts the drill the app would recommend. */
-  const startRecommendedDrill = async () => {
-    const weakIds = await ProgressService.getWeakAreaQuestionIds();
-    if (weakIds.length > 0) {
-      navigateToStudySession({
-        mode: 'weakArea',
-        questionIds: weakIds.slice(0, 15),
-        label: 'Weak area drill',
-      });
-      return;
-    }
-    const all = await QuestionService.getAllQuestions();
-    if (all.length === 0) {
-      navigateTo('list');
-      return;
-    }
-    const shuffled = [...all].sort(() => Math.random() - 0.5).slice(0, 15);
-    navigateToStudySession({
-      mode: 'shuffle',
-      questionIds: shuffled.map((q) => q.id),
-      label: 'Shuffled drill',
-    });
-  };
-
   const renderPage = () => {
     switch (navigationState.page) {
       case 'today':
@@ -190,6 +167,8 @@ function App() {
         );
       case 'flashcards':
         return <FlashcardsPage onBack={goBack} />;
+      case 'cheatSheet':
+        return <CheatSheet onImport={() => navigateTo('settings')} />;
       case 'detail':
         return (
           <QuestionDetailPage
@@ -258,7 +237,6 @@ function App() {
       <MobileTabBar
         current={navigationState.page}
         onNavigate={navigateTo}
-        onStart={startRecommendedDrill}
       />
 
       <KeyboardShortcutOverlay
@@ -310,6 +288,7 @@ function Sidebar({
             <button
               key={item.page}
               onClick={() => onNavigate(item.page)}
+              aria-current={active ? 'page' : undefined}
               className={`flex items-center justify-between rounded-ctl px-3 py-2.5 text-left text-sm transition-colors ${
                 active
                   ? 'bg-card font-semibold text-ink shadow-[0_1px_2px_rgba(25,25,23,0.06)]'
@@ -376,14 +355,11 @@ function Sidebar({
 function MobileTabBar({
   current,
   onNavigate,
-  onStart,
 }: {
   current: PageType;
   onNavigate: (page: PageType) => void;
-  onStart: () => void;
 }) {
   const items = MOBILE_ITEMS.map((page) => NAV_ITEMS.find((item) => item.page === page)!);
-  const [left, right] = [items.slice(0, 2), items.slice(2)];
 
   const renderItem = (item: (typeof NAV_ITEMS)[number]) => {
     const active = current === item.page;
@@ -391,7 +367,7 @@ function MobileTabBar({
       <button
         key={item.page}
         onClick={() => onNavigate(item.page)}
-        className={`flex flex-1 flex-col items-center gap-[5px] py-2 ${active ? 'text-ink' : 'text-faint'}`}
+        className={`flex flex-1 flex-col items-center gap-[5px] py-2 ${active ? 'text-ink' : 'text-muted'}`}
         aria-label={item.label}
         aria-current={active ? 'page' : undefined}
       >
@@ -403,17 +379,7 @@ function MobileTabBar({
 
   return (
     <nav className="safe-area-inset-bottom fixed bottom-0 left-0 right-0 z-40 flex h-[76px] items-center border-t border-line-soft bg-paper px-2 lg:hidden">
-      {left.map(renderItem)}
-      <div className="flex flex-1 justify-center">
-        <button
-          onClick={onStart}
-          aria-label="Start recommended drill"
-          className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent shadow-[0_6px_16px_-4px_rgba(15,107,92,0.5)] active:scale-95"
-        >
-          <Play className="h-6 w-6 fill-current text-white" />
-        </button>
-      </div>
-      {right.map(renderItem)}
+      {items.map(renderItem)}
     </nav>
   );
 }

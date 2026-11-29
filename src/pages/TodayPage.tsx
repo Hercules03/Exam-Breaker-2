@@ -11,7 +11,6 @@ import { QuestionService } from '../services/QuestionService';
 import { PASS_LINE } from '../services/ReadinessService';
 import { ExamProfileService } from '../services/ExamProfileService';
 import { Sparkline } from '../components/Sparkline';
-import CheatSheet from '../components/CheatSheet';
 import { EmptyState } from '../components/EmptyState';
 import { Layers } from 'lucide-react';
 
@@ -119,8 +118,6 @@ export default function TodayPage({ onNavigate, onStartStudySession, profile }: 
           </div>
         </div>
       )}
-
-      <CheatSheet />
 
       <button
         onClick={() => onNavigate('flashcards')}

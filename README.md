@@ -4,25 +4,25 @@ Exam Breaker is a mobile-friendly study app for multiple-choice exams. Import yo
 
 [Open Exam Breaker on GitHub Pages](https://hercules03.github.io/Exam-Breaker-2/)
 
-![Today dashboard with Start drill and Cheat sheet above exam readiness and domain mastery](./screenshots/today.png)
+![Today dashboard with Start drill, exam readiness, and domain mastery](./screenshots/today.png)
 
 ## Start studying
 
 1. Choose your exam profile and optionally set an exam date. Start with the bundled CISSP sample or import your own CSV.
 2. Open **Today** and select **Start drill** for the recommended practice session. Use **Question bank** to search, filter, or drill selected questions.
 3. After a missed answer, open **Review domain cheat sheet** in the explanation to review related terms. Close it and choose **Next question** to continue the drill.
-4. For a quick review, open **Cheat sheet** near the top of Today. Use **Flashcards** for active recall with spaced-repetition grading.
+4. For a quick review, open **Cheat sheet** from the main navigation. Use **Flashcards** for active recall with spaced-repetition grading.
 5. Use **Mock exams** to run a timed adaptive simulation and review your scaled score. **Analytics** shows your activity and progress by domain.
 
 ## Cheat sheet and flashcards
 
-Open **Today → Cheat sheet** for a quick recap before exam day. The recap shows up to three terms per domain, ranked by how many imported questions mention them in the `Key words` column. Jump to a domain or select **View full list** for all terms and their full definitions in alphabetical order within each domain.
+Open the **Cheat sheet** tab for a quick recap before exam day. The recap shows one domain at a time, with up to three terms ranked by how many imported questions mention them in the `Key words` column. Use the domain picker or arrow buttons to switch topics. Select **View full list** to see full definitions and search within the current domain.
 
 The cheat sheet handles plain keyword lists and term–definition pairs. It merges repeated terms with differences in case, spacing, or dash style and skips placeholders such as `N/A`. If several questions provide different definitions for the same term, it displays the most frequently supplied wording and uses the shorter wording to break a tie.
 
 Flashcards use `Term: Definition` pairs from the same column. Review all terms, focus on a domain, or work through terms from questions that are due.
 
-<img src="./screenshots/cheatSheet.png" width="390" alt="Mobile cheat sheet in dark mode showing CISSP terms and definitions">
+<img src="./screenshots/cheatSheet.png" width="360" alt="Mobile Cheat sheet tab showing a domain picker and three quick-review notes">
 
 ## Import a CSV
 
