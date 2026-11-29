@@ -11,6 +11,7 @@ import { QuestionService } from '../services/QuestionService';
 import { PASS_LINE } from '../services/ReadinessService';
 import { ExamProfileService } from '../services/ExamProfileService';
 import { Sparkline } from '../components/Sparkline';
+import CheatSheet from '../components/CheatSheet';
 import { EmptyState } from '../components/EmptyState';
 import { Layers } from 'lucide-react';
 
@@ -195,6 +196,8 @@ export default function TodayPage({ onNavigate, onStartStudySession, profile }: 
           value={mockScores.length > 0 ? String(mockScores[mockScores.length - 1]) : '—'}
         />
       </div>
+
+      <CheatSheet />
 
       <div className="overflow-hidden rounded-card border border-line bg-card">
         <div className="flex items-center justify-between border-b border-line-hair px-5 py-4">
