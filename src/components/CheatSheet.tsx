@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { CollapsibleCard } from './CollapsibleCard';
 import FormattedText from './FormattedText';
@@ -17,6 +17,8 @@ export default function CheatSheet() {
 export function CheatSheetContent({ domain }: { domain?: string }) {
   const [domains, setDomains] = useState<CheatSheetDomain[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [showFullList, setShowFullList] = useState(false);
+  const sectionId = useId();
 
   useEffect(() => {
     let current = true;
@@ -43,16 +45,62 @@ export function CheatSheetContent({ domain }: { domain?: string }) {
     );
   }
 
+  const examWide = domain === undefined;
+  const showRecap = examWide && !showFullList;
+
   return (
     <div className="max-w-[72ch] space-y-6 [overflow-wrap:anywhere]">
-      {domains.map(({ domain, name, terms }) => (
+      {examWide && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h3 className="text-base font-semibold text-ink">{showRecap ? 'Quick recap' : 'All terms'}</h3>
+            <button
+              type="button"
+              onClick={() => setShowFullList(!showFullList)}
+              className="py-2 text-sm font-semibold text-accent underline-offset-4 hover:underline"
+            >
+              {showRecap ? 'View full list' : 'Back to quick recap'}
+            </button>
+          </div>
+          {showRecap && (
+            <p className="text-sm leading-relaxed text-muted">
+              Up to three terms per domain, based on how often they appear in your question bank.
+            </p>
+          )}
+          {domains.length > 1 && (
+            <nav aria-label="Cheat sheet domains">
+              <ul className="flex flex-wrap gap-2">
+                {domains.map(({ domain, name }, index) => (
+                  <li key={domain}>
+                    <a
+                      href={`#${sectionId}-${index}`}
+                      className="inline-block rounded-ctl border border-line bg-paper px-3 py-2 text-sm text-ink hover:bg-chip"
+                    >
+                      {name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+        </div>
+      )}
+      {domains.map(({ domain, name, terms, recap }, index) => (
         <section key={domain}>
-          <h3 className="border-b border-line pb-2 text-[15px] font-semibold text-ink">{name}</h3>
+          <h3
+            id={`${sectionId}-${index}`}
+            tabIndex={examWide ? -1 : undefined}
+            className="scroll-mt-4 border-b border-line pb-2 text-[15px] font-semibold text-ink"
+          >
+            {name}
+          </h3>
           <ul className="divide-y divide-line-hair">
-            {terms.map(({ term, definition }) => (
+            {(showRecap ? recap : terms).map(({ term, definition }) => (
               <li key={term} className="py-2.5 text-sm leading-relaxed">
                 <span className="font-medium text-ink"><LatexText>{term}</LatexText></span>
-                {definition && <FormattedText text={definition} />}
+                {definition && (showRecap
+                  ? <div className="line-clamp-3 text-muted"><LatexText>{definition}</LatexText></div>
+                  : <FormattedText text={definition} />)}
               </li>
             ))}
           </ul>

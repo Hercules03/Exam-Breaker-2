@@ -9,6 +9,7 @@ export interface CheatSheetDomain {
   domain: string;
   name: string;
   terms: CheatSheetTerm[];
+  recap: CheatSheetTerm[];
 }
 
 function cleanTerm(value: string): string {
@@ -58,7 +59,11 @@ function readTerms(keywords: string): CheatSheetTerm[] {
 export function buildCheatSheet(questions: Pick<Question, 'keywords' | 'domain' | 'domainName' | 'id'>[]): CheatSheetDomain[] {
   const domains = new Map<string, {
     name: string;
-    terms: Map<string, { term: string; definitions: Map<string, { text: string; questionIds: Set<number> }> }>;
+    terms: Map<string, {
+      term: string;
+      questionIds: Set<number>;
+      definitions: Map<string, { text: string; questionIds: Set<number> }>;
+    }>;
   }>();
 
   for (const question of questions) {
@@ -74,9 +79,10 @@ export function buildCheatSheet(questions: Pick<Question, 'keywords' | 'domain' 
       const key = keywordKey(term);
       let keyword = domain.terms.get(key);
       if (!keyword) {
-        keyword = { term, definitions: new Map() };
+        keyword = { term, questionIds: new Set(), definitions: new Map() };
         domain.terms.set(key, keyword);
       }
+      keyword.questionIds.add(question.id);
       if (definition && hasContent(definition)) {
         const definitionKey = keywordKey(definition).replace(/\.$/, '');
         if (definitionKey === key) continue;
@@ -94,16 +100,19 @@ export function buildCheatSheet(questions: Pick<Question, 'keywords' | 'domain' 
   return [...domains]
     .filter(([, group]) => group.terms.size > 0)
     .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
-    .map(([domain, group]) => ({
-      domain,
-      name: group.name || domain,
-      terms: [...group.terms.values()]
+    .map(([domain, group]) => {
+      const terms = [...group.terms.values()]
         .sort((a, b) => a.term.localeCompare(b.term, undefined, { sensitivity: 'base' }))
-        .map(({ term, definitions }) => {
+        .map(({ term, definitions, questionIds }) => {
           const [best] = [...definitions.values()].sort((a, b) =>
             b.questionIds.size - a.questionIds.size || a.text.length - b.text.length
           );
-          return { term, definition: best?.text };
-        }),
-    }));
+          return { term, definition: best?.text, questionCount: questionIds.size };
+        });
+      const recap = [...terms]
+        .sort((a, b) => b.questionCount - a.questionCount || Number(Boolean(b.definition)) - Number(Boolean(a.definition)))
+        .slice(0, 3);
+
+      return { domain, name: group.name || domain, terms, recap };
+    });
 }

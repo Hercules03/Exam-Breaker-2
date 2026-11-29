@@ -16,7 +16,9 @@ Exam Breaker is a mobile-friendly study app for multiple-choice exams. Import yo
 
 ## Cheat sheet and flashcards
 
-The cheat sheet reads the `Key words` column from the current question bank and lists terms alphabetically within each domain. It handles both plain keyword lists and term–definition pairs. It merges repeated terms with differences in case, spacing, or dash style and skips placeholders such as `N/A`. If several questions provide different definitions for the same term, it displays the most frequently supplied wording and uses the shorter wording to break a tie.
+Open **Today → Cheat sheet** for a quick recap before exam day. The recap shows up to three terms per domain, ranked by how many imported questions mention them in the `Key words` column. Jump to a domain or select **View full list** for all terms and their full definitions in alphabetical order within each domain.
+
+The cheat sheet handles plain keyword lists and term–definition pairs. It merges repeated terms with differences in case, spacing, or dash style and skips placeholders such as `N/A`. If several questions provide different definitions for the same term, it displays the most frequently supplied wording and uses the shorter wording to break a tie.
 
 Flashcards use `Term: Definition` pairs from the same column. Review all terms, focus on a domain, or work through terms from questions that are due.
 
