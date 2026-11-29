@@ -1,165 +1,103 @@
-# Exam Breaker 2 - Multiple Choice Revision Companion
+# Exam Breaker 2
 
-**Study multiple choice questions anywhere, anytime** with Exam Breaker—a mobile-first web app designed for practicing and revising your knowledge on-the-go. Perfect for revising while commuting, waiting in queues, or taking quick study breaks.
+Exam Breaker is a mobile-friendly study app for multiple-choice exams. Import your own question bank, drill weak areas, review key terms, and take timed adaptive mocks. Study data is stored in your browser, and the app can work offline after it has loaded.
 
----
+[Open Exam Breaker on GitHub Pages](https://hercules03.github.io/Exam-Breaker-2/)
 
-## About
+![Today dashboard with exam readiness, recommended study, cheat sheet, and domain mastery](./screenshots/today.png)
 
-Exam Breaker is a mobile-optimized web application that helps students and professionals practice multiple-choice exams efficiently. Whether you're preparing for certifications, standardized tests, or educational exams, Exam Breaker makes it easy to study your own questions with progress tracking and detailed explanations to reinforce your learning.
+## Start studying
 
----
+1. Choose your exam profile and optionally set an exam date. Start with the bundled CISSP sample or import your own CSV.
+2. Open **Today** for the recommended drill, readiness score, and domain mastery. Use **Question bank** to search by question text or keyword, filter by domain or answer status, and drill selected questions.
+3. Check each answer to see the supplied explanations and key terms. Bookmark questions for later or add your own notes.
+4. Open **Cheat sheet** on Today to scan terms across the loaded bank. Use **Flashcards** for active recall with spaced-repetition grading.
+5. Use **Mock exams** to run a timed adaptive simulation and review your scaled score. **Analytics** shows your activity and progress by domain.
 
-## Key Features
+## Cheat sheet and flashcards
 
-- **Flexible CSV Import** - Import questions from a CSV file with your own question data (see format below)
-- **Domain Filtering** - Filter questions by specific domains/topics to focus your study on particular subjects
-- **Random Questions with Spaced Repetition** - Weighted random selection prioritises unanswered and incorrectly answered questions
-- **Timed Exam Mode** - Simulate real exams with configurable question count, time limit, and domain selection. Get scored results with domain breakdown
-- **Flashcards** - Study with flip-card style flashcards, filterable by domain and shuffleable
-- **Bookmarks** - Bookmark questions for quick access later
-- **Progress Analytics** - Track your mastery level by domain with detailed statistics on correct/incorrect answers and attempt counts
-- **LaTeX Support** - Questions and answers can include LaTeX math notation (rendered via KaTeX)
-- **Multi-Answer Questions** - Supports questions with multiple correct answers (e.g. "A,B,D")
-- **Backup & Restore** - Export and import your progress data (answers and bookmarks) as JSON
-- **Offline Support** - Fully functional offline with IndexedDB (Dexie) local storage—study anywhere without internet
-- **Detailed Explanations** - Every question includes explanations for why the answer is correct and why others are incorrect
-- **Mobile-First Design** - Optimised for mobile devices with responsive layout and bottom tab navigation
-- **Dark Mode** - Full dark mode support
+The cheat sheet reads the `Key words` column from the current question bank and lists terms alphabetically within each domain. It handles both plain keyword lists and term–definition pairs. It merges repeated terms with differences in case, spacing, or dash style and skips placeholders such as `N/A`. If several questions provide different definitions for the same term, it displays the most frequently supplied wording and uses the shorter wording to break a tie.
 
----
+Flashcards use `Term: Definition` pairs from the same column. Review all terms, focus on a domain, or work through terms from questions that are due.
 
-## Tech Stack
+<img src="./screenshots/cheatSheet.png" width="390" alt="Mobile cheat sheet in dark mode showing CISSP terms and definitions">
 
-- **Frontend**: React 18 with TypeScript 5
-- **Build Tool**: Vite 7
-- **Database**: Dexie 4 (IndexedDB wrapper for local storage)
-- **Styling**: Tailwind CSS 3.4 with PostCSS
-- **Icons**: Lucide React
-- **LaTeX Rendering**: KaTeX (lazy-loaded)
-- **Deployment**: GitHub Pages
-- **Runtime**: ES Modules
+## Import a CSV
 
----
+Open **Settings → Question bank** and choose a UTF-8 CSV in the v2 format. A successful import replaces the current question bank. Start with the [CSV template](./public/template.csv) or see the [bundled CISSP sample](./public/sample-cissp.csv) for multiline fields.
 
-## CSV Import Format
-
-Exam Breaker uses a v2 CSV format with the following headers:
-
-```
+```csv
 No.,Question,OptionA,OptionB,OptionC,OptionD,Answer,Domain,Name of domain,Simplified,Why the answer is correct,Why others are incorrect,Key words,Full_Question
-```
+1,What is the capital of France?,London,Paris,Berlin,Madrid,B,GEO,Geography,Capital of France,Paris is the capital of France.,The other cities are capitals of different countries.,"Capital city: A city that serves as the seat of government.
 
-### Example Row
-
+Paris: The capital of France.",What is the capital of France?
 ```
-1,"What is the capital of France?","London","Paris","Berlin","Madrid",B,GEO,"Geography","Capital city of France","Paris is the capital and largest city of France.","London is UK, Berlin is Germany, Madrid is Spain","capital, France, Paris","What is the capital of France?"
-```
-
-### Field Reference
 
 | Field | Required | Description |
-|---|---|---|
-| `No.` | Yes | Unique numeric identifier |
-| `Question` | Yes | The question text |
-| `OptionA` - `OptionD` | Yes | Four answer choices |
-| `Answer` | Yes | Correct answer letter(s). Single (`B`) or multiple (`A,B,D`) |
-| `Domain` | Yes | Domain/topic code for filtering |
+| --- | --- | --- |
+| `No.` | Yes | Unique numeric question ID |
+| `Question` | Yes | Question text |
+| `OptionA` through `OptionD` | Yes | Four answer choices |
+| `Answer` | Yes | One letter such as `B`, or a quoted list such as `"A,B,D"` |
+| `Domain` | Yes | Domain or topic code |
 | `Name of domain` | No | Human-readable domain name |
-| `Simplified` | No | Simplified version of the question |
-| `Why the answer is correct` | No | Explanation for the correct answer |
-| `Why others are incorrect` | No | Explanation for why other options are wrong |
-| `Key words` | No | Keywords for the question |
+| `Simplified` | No | A plain-language version of the question |
+| `Why the answer is correct`, `Why others are incorrect` | Headers required | Explanation fields. Individual values can be blank. |
+| `Key words` | No | Comma-separated terms or `Term: Definition` pairs separated by blank lines. `Keywords`, `Keyword`, and `Key_Words` also work. |
 | `Full_Question` | No | Full unabridged question text |
 
----
+Under **Settings → Data**, you can export or restore a JSON backup of answer history, bookmarks, mock results, and notes. Keep the question bank CSV separately so you can reimport it when moving to another browser.
 
-## How It Works
+## Screenshots
 
-1. **Import Questions** - Upload your CSV file. Exam Breaker validates and parses the data, providing detailed feedback on any errors.
+<details>
+<summary>Question bank, answer review, mock exams, analytics, import, and settings</summary>
 
-2. **Browse & Study** - View all your questions organised by domain. Use domain filters to focus on specific topics or select random questions for comprehensive review.
+### Question bank
 
-3. **Answer & Learn** - Select your answer and immediately see if it's correct. Read the detailed explanation to understand the concept better.
+![Search, domain filters, and question rows](./screenshots/questionPage.png)
 
-4. **Take Exams** - Configure a timed exam with your chosen question count, time limit, and optional domain filter. Get scored results with per-domain breakdown.
+### Answer review
 
-5. **Use Flashcards** - Flip through question/answer cards to reinforce memory. Filter by domain and shuffle for variety.
+![Correct answer and an expandable question explanation](./screenshots/exampleQuestion.png)
 
-6. **Track Progress** - Monitor your mastery percentage by domain. See statistics on total questions, correct answers, and attempt history.
+### Mock exams
 
-All your data is stored locally in your browser—no server uploads, complete privacy.
+![Adaptive mock exam setup with time and domain controls](./screenshots/mockExams.png)
 
----
+### Analytics
 
-## UI Preview
+![Readiness and progress analytics](./screenshots/progressPage.png)
 
-### Question List View
-![Question List](./screenshots/questionPage.png)
+### Import during setup
 
-### Question Detail View
-![Question Example 1](./screenshots/exampleQuestion.png)
-![Question Example 2](./screenshots/exampleQuestion\(1\).png)
-![Question Example 3](./screenshots/exampleQuestion\(2\).png)
-![Question Example 4](./screenshots/exampleQuestion\(3\).png)
-
-### Progress Analytics
-![Progress Analytics](./screenshots/progressPage.png)
-
-### Import Page
-![Import Page](./screenshots/importPage.png)
+![CSV upload and bundled sample selection](./screenshots/importPage.png)
 
 ### Settings
-![Settings](./screenshots/settingPage.png)
 
----
+![Exam, appearance, and question bank settings](./screenshots/settingPage.png)
 
-## Getting Started
+</details>
 
-### Installation
+## Development
 
-```bash
-# Clone the repository
-git clone https://github.com/Hercules03/Exam-Breaker-2.git
-cd Exam-Breaker-2
+The app uses React, TypeScript, Vite, Tailwind CSS, Dexie over IndexedDB, and KaTeX for mathematical notation. Use Node.js 22 to match the deployment workflow.
 
-# Install dependencies
-npm install
-
-# Start development server
+```sh
+npm ci
 npm run dev
 ```
 
-### Build for Production
+Run the migration check and production build locally.
 
-```bash
+```sh
+npm run verify:migration
 npm run build
 npm run preview
 ```
 
-### Deploy to GitHub Pages
-
-```bash
-npm run deploy
-```
-
----
-
-## Live Demo
-
-**Try it now**: https://hercules03.github.io/Exam-Breaker-2/
-
----
-
-## Browser Support
-
-- Chrome/Edge 90+
-- Firefox 88+
-- Safari 14+
-- Mobile browsers (iOS Safari, Chrome Mobile)
-
----
+GitHub Actions runs the migration check and build, then deploys pushes to `main` to GitHub Pages.
 
 ## License
 
-This project is open source and available under the MIT License.
+This project is available under the MIT License.
