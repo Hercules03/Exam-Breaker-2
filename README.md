@@ -4,14 +4,14 @@ Exam Breaker is a mobile-friendly study app for multiple-choice exams. Import yo
 
 [Open Exam Breaker on GitHub Pages](https://hercules03.github.io/Exam-Breaker-2/)
 
-![Today dashboard with exam readiness, recommended study, cheat sheet, and domain mastery](./screenshots/today.png)
+![Today dashboard with Start drill and Cheat sheet above exam readiness and domain mastery](./screenshots/today.png)
 
 ## Start studying
 
 1. Choose your exam profile and optionally set an exam date. Start with the bundled CISSP sample or import your own CSV.
-2. Open **Today** for the recommended drill, readiness score, and domain mastery. Use **Question bank** to search by question text or keyword, filter by domain or answer status, and drill selected questions.
-3. Check each answer to see the supplied explanations and key terms. Bookmark questions for later or add your own notes.
-4. Open **Cheat sheet** on Today to scan terms across the loaded bank. Use **Flashcards** for active recall with spaced-repetition grading.
+2. Open **Today** and select **Start drill** for the recommended practice session. Use **Question bank** to search, filter, or drill selected questions.
+3. After a missed answer, open **Review domain cheat sheet** in the explanation to review related terms. Close it and choose **Next question** to continue the drill.
+4. For a quick review, open **Cheat sheet** near the top of Today. Use **Flashcards** for active recall with spaced-repetition grading.
 5. Use **Mock exams** to run a timed adaptive simulation and review your scaled score. **Analytics** shows your activity and progress by domain.
 
 ## Cheat sheet and flashcards

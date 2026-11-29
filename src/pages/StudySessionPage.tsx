@@ -159,6 +159,7 @@ function SessionQuestion({
       if (['A', 'B', 'C', 'D'].includes(key) && !showExplanation) {
         toggleAnswer(key);
       } else if (e.key === 'Enter') {
+        if (e.target instanceof HTMLButtonElement) return;
         if (!showExplanation && selectedAnswers.size > 0) handleSubmit();
         else if (showExplanation) onNext();
       }

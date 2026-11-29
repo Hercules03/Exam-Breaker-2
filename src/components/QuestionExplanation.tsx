@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuestion } from '../hooks/useQuestions';
 import { useNote } from '../hooks/useNote';
 import { FlashcardService } from '../services/FlashcardService';
+import { CheatSheetContent } from './CheatSheet';
 import { DisclosureRow } from './CollapsibleCard';
 import { OptionCard } from './OptionCard';
 import LatexText from './LatexText';
@@ -79,6 +80,12 @@ export default function QuestionExplanation({
               <FormattedText text={question.whyCorrect} />
             </div>
           </div>
+        )}
+
+        {!isCorrect && (
+          <DisclosureRow key={questionId} title="Review domain cheat sheet">
+            <CheatSheetContent domain={question.domain} />
+          </DisclosureRow>
         )}
 
         {question.whyIncorrect && (

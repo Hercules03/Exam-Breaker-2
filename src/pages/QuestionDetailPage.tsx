@@ -167,6 +167,7 @@ export default function QuestionDetailPage({
         return;
       }
       if (e.key === 'Enter') {
+        if (e.target instanceof HTMLButtonElement) return;
         if (showExplanation) handleNextQuestion();
         else if (selectedAnswers.size > 0) handleAnswerSubmit();
         return;

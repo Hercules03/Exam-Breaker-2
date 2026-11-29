@@ -90,6 +90,46 @@ export default function TodayPage({ onNavigate, onStartStudySession, profile }: 
         </div>
       </header>
 
+      {recommendation && (
+        <div className="flex flex-col gap-5 rounded-card bg-ink-surface p-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
+              Recommended next
+            </div>
+            <div className="mt-1.5 text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] text-ink-inverse lg:text-[19px]">
+              Drill {recommendation.questionIds.length} questions
+              {recommendation.domainName ? ` · ${recommendation.domainName}` : ''}
+            </div>
+            <div className="mt-2 text-[13px] text-faint">{recommendation.detail}</div>
+          </div>
+          <div className="flex flex-shrink-0 items-center gap-2.5">
+            <button
+              onClick={() => onNavigate('list')}
+              className="rounded-ctl border border-chip-border px-3.5 py-2.5 text-[13px] text-muted"
+            >
+              Change
+            </button>
+            <button
+              onClick={startRecommended}
+              className="flex flex-1 items-center justify-center gap-2 rounded-ctl bg-accent px-4 py-3 text-[14px] font-semibold text-white hover:bg-accent-hover lg:flex-none"
+            >
+              Start drill
+              <ArrowRight className="h-[15px] w-[15px]" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <CheatSheet />
+
+      <button
+        onClick={() => onNavigate('flashcards')}
+        className="flex items-center justify-center gap-2 rounded-card border border-line bg-card py-3.5 text-[14px] font-medium text-ink lg:hidden"
+      >
+        <Wallet className="h-[17px] w-[17px] text-faint" />
+        Review flashcards
+      </button>
+
       <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
         <div className="rounded-card border border-line bg-card p-6">
           <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
@@ -158,36 +198,6 @@ export default function TodayPage({ onNavigate, onStartStudySession, profile }: 
         </div>
       </div>
 
-      {recommendation && (
-        <div className="flex flex-col gap-5 rounded-card bg-ink-surface p-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.09em] text-faint">
-              Recommended next
-            </div>
-            <div className="mt-1.5 text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] text-ink-inverse lg:text-[19px]">
-              Drill {recommendation.questionIds.length} questions
-              {recommendation.domainName ? ` · ${recommendation.domainName}` : ''}
-            </div>
-            <div className="mt-2 text-[13px] text-faint">{recommendation.detail}</div>
-          </div>
-          <div className="flex flex-shrink-0 items-center gap-2.5">
-            <button
-              onClick={() => onNavigate('list')}
-              className="rounded-ctl border border-chip-border px-3.5 py-2.5 text-[13px] text-muted"
-            >
-              Change
-            </button>
-            <button
-              onClick={startRecommended}
-              className="flex flex-1 items-center justify-center gap-2 rounded-ctl bg-accent px-4 py-3 text-[14px] font-semibold text-white hover:bg-accent-hover lg:flex-none"
-            >
-              Start drill
-              <ArrowRight className="h-[15px] w-[15px]" />
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="grid grid-cols-3 gap-3 lg:hidden">
         <Tile label="Streak" value={String(streak)} unit="days" />
         <Tile label="Today" value={String(todayCount)} unit={`/ ${dailyGoal}`} />
@@ -196,8 +206,6 @@ export default function TodayPage({ onNavigate, onStartStudySession, profile }: 
           value={mockScores.length > 0 ? String(mockScores[mockScores.length - 1]) : '—'}
         />
       </div>
-
-      <CheatSheet />
 
       <div className="overflow-hidden rounded-card border border-line bg-card">
         <div className="flex items-center justify-between border-b border-line-hair px-5 py-4">
@@ -237,14 +245,6 @@ export default function TodayPage({ onNavigate, onStartStudySession, profile }: 
           </div>
         )}
       </div>
-
-      <button
-        onClick={() => onNavigate('flashcards')}
-        className="flex items-center justify-center gap-2 rounded-card border border-line bg-card py-3.5 text-[14px] font-medium text-ink lg:hidden"
-      >
-        <Wallet className="h-[17px] w-[17px] text-faint" />
-        Review flashcards
-      </button>
     </div>
   );
 }
